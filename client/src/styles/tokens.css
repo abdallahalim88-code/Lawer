@@ -1,0 +1,82 @@
+:root {
+  --font-sans: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, 'Noto Sans Arabic', Arial, sans-serif;
+
+  /* Law firm calm authoritative palette */
+  --color-navy-950: #0b192c;
+  --color-navy-900: #11243d;
+  --color-navy-800: #193456;
+  --color-navy-700: #244771;
+  --color-navy-100: #e8eef5;
+  --color-navy-50: #f3f6fa;
+
+  --color-gold-600: #8f6b32;
+  --color-gold-500: #a88244;
+  --color-gold-100: #f6efe2;
+  --color-gold-200: #e8d8ba;
+
+  --color-bg: #f6f5f0;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #faf9f6;
+  --color-border: #e1dfd6;
+  --color-border-strong: #c9c5b8;
+
+  --color-ink-primary: #17212f;
+  --color-ink-secondary: #495769;
+  --color-ink-muted: #6c7989;
+
+  --color-success-fg: #146342;
+  --color-success-bg: #e7f6ee;
+  --color-success-border: #b8e3cb;
+
+  --color-warning-fg: #8c580f;
+  --color-warning-bg: #fdf4e3;
+  --color-warning-border: #f0d7a7;
+
+  --color-danger-fg: #a12525;
+  --color-danger-bg: #fdecec;
+  --color-danger-border: #f4c1c1;
+
+  --color-neutral-fg: #445263;
+  --color-neutral-bg: #eef1f5;
+  --color-neutral-border: #d5dce4;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgba(17, 36, 61, 0.06);
+  --shadow-md: 0 6px 18px rgba(17, 36, 61, 0.08);
+  --shadow-lg: 0 16px 36px rgba(11, 25, 44, 0.14);
+
+  --sidebar-width: 268px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  background-color: var(--color-bg);
+  color: var(--color-ink-primary);
+  direction: rtl;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
