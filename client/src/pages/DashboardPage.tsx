@@ -3,9 +3,11 @@ import {
   Briefcase,
   Calculator,
   ClipboardList,
+  FileBarChart2,
   FileSignature,
   FolderArchive,
   Lock,
+  QrCode,
   Search,
   Table2,
   Unlock,
@@ -14,6 +16,8 @@ import {
 } from 'lucide-react';
 import type { DashboardSummary, OfficeBranding } from '@shared/types';
 import { api } from '../services/api';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
+import { MobileQrModal } from '../components/MobileQrModal';
 import { OfficeLogo } from '../components/OfficeLogo';
 
 function formatLiveDateParts(now: Date): { numericDate: string; arabicDate: string; timeText: string } {
@@ -46,9 +50,13 @@ export function DashboardPage({
   branding: OfficeBranding;
   onNavigate: (path: string) => void;
 }) {
+  const { can } = useCurrentUser();
+  const canSearch = can('canSearch');
+  const canPrint = can('canPrint');
   const [now, setNow] = useState<Date>(() => new Date());
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [locked, setLocked] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -171,51 +179,53 @@ export function DashboardPage({
       </div>
 
       {/* Row 2: Quick Search (3 Centered Blue Action Buttons) */}
-      <div className="switchboard-row-2" role="navigation" aria-label="بحث سريع">
-        <button
-          type="button"
-          className="switchboard-btn switchboard-btn-search"
-          onClick={() => onNavigate('/search?tab=cases')}
-        >
-          <span className="switchboard-search-head">
-            <Search size={18} />
-            <span>بحث قضايا</span>
-          </span>
-          <span className="switchboard-search-sub">
-            بالرقم والمحكمة والدائرة ومكان الحفظ/الأرشيف
-          </span>
-        </button>
+      {canSearch && (
+        <div className="switchboard-row-2" role="navigation" aria-label="بحث سريع">
+          <button
+            type="button"
+            className="switchboard-btn switchboard-btn-search"
+            onClick={() => onNavigate('/search?tab=cases')}
+          >
+            <span className="switchboard-search-head">
+              <Search size={18} />
+              <span>بحث قضايا</span>
+            </span>
+            <span className="switchboard-search-sub">
+              بالرقم والمحكمة والدائرة ومكان الحفظ/الأرشيف
+            </span>
+          </button>
 
-        <button
-          type="button"
-          className="switchboard-btn switchboard-btn-search"
-          onClick={() => onNavigate('/search?tab=poa')}
-        >
-          <span className="switchboard-search-head">
-            <Search size={18} />
-            <span>بحث توكيلات</span>
-          </span>
-          <span className="switchboard-search-sub">
-            برقم التوكيل والموكل وجهة التوثيق والأرشيف
-          </span>
-        </button>
+          <button
+            type="button"
+            className="switchboard-btn switchboard-btn-search"
+            onClick={() => onNavigate('/search?tab=poa')}
+          >
+            <span className="switchboard-search-head">
+              <Search size={18} />
+              <span>بحث توكيلات</span>
+            </span>
+            <span className="switchboard-search-sub">
+              برقم التوكيل والموكل وجهة التوثيق والأرشيف
+            </span>
+          </button>
 
-        <button
-          type="button"
-          className="switchboard-btn switchboard-btn-search"
-          onClick={() => onNavigate('/search?tab=admin-works')}
-        >
-          <span className="switchboard-search-head">
-            <Search size={18} />
-            <span>بحث أعمال إدارية</span>
-          </span>
-          <span className="switchboard-search-sub">
-            بالموضوع والجهة والمكلف ومكان الحفظ
-          </span>
-        </button>
-      </div>
+          <button
+            type="button"
+            className="switchboard-btn switchboard-btn-search"
+            onClick={() => onNavigate('/search?tab=admin-works')}
+          >
+            <span className="switchboard-search-head">
+              <Search size={18} />
+              <span>بحث أعمال إدارية</span>
+            </span>
+            <span className="switchboard-search-sub">
+              بالموضوع والجهة والمكلف ومكان الحفظ
+            </span>
+          </button>
+        </div>
+      )}
 
-      {/* Row 3: 3 Compact Utility Buttons matching photo structure */}
+      {/* Row 3: Compact Utility Buttons */}
       <div className="switchboard-row-3" role="navigation" aria-label="أدوات سريعة">
         <button
           type="button"
@@ -224,7 +234,7 @@ export function DashboardPage({
           aria-label="لوحة المتابعة والإحصائيات"
           onClick={() => onNavigate('/dashboard')}
         >
-          <Table2 size={22} color="#1b2a41" />
+          <Table2 size={22} color="var(--color-navy-700)" />
           <span className="switchboard-utility-label">لوحة المتابعة</span>
         </button>
 
@@ -235,8 +245,32 @@ export function DashboardPage({
           aria-label="الأرشيف الإلكتروني والخزائن"
           onClick={() => onNavigate('/cabinets')}
         >
-          <FolderArchive size={22} color="#7c561a" />
+          <FolderArchive size={22} color="var(--color-gold-600)" />
           <span className="switchboard-utility-label">الخزائن والأرشيف</span>
+        </button>
+
+        {canPrint && (
+          <button
+            type="button"
+            className="switchboard-btn switchboard-btn-utility"
+            title="التقارير والطباعة الشاملة"
+            aria-label="التقارير والطباعة"
+            onClick={() => onNavigate('/reports')}
+          >
+            <FileBarChart2 size={22} color="var(--color-success-fg)" />
+            <span className="switchboard-utility-label">التقارير والطباعة</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="switchboard-btn switchboard-btn-utility"
+          title="متابعة القضايا من الموبايل عبر كود QR"
+          aria-label="متابعة من الموبايل (QR)"
+          onClick={() => setQrOpen(true)}
+        >
+          <QrCode size={22} color="var(--color-navy-700)" />
+          <span className="switchboard-utility-label">متابعة من الموبايل</span>
         </button>
 
         <button
@@ -246,7 +280,7 @@ export function DashboardPage({
           aria-label="قفل الشاشة الرئيسية"
           onClick={() => setLocked(true)}
         >
-          <XCircle size={22} color="#b91c1c" />
+          <XCircle size={22} color="var(--color-danger-fg)" />
           <span className="switchboard-utility-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <Lock size={12} /> إغلاق / قفل
           </span>
@@ -273,6 +307,7 @@ export function DashboardPage({
           </button>
         </div>
       )}
+      <MobileQrModal open={qrOpen} onClose={() => setQrOpen(false)} />
     </section>
   );
 }

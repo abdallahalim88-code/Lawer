@@ -1,16 +1,18 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import type { OfficeBranding } from '@shared/types';
+import { APP_THEMES, normalizeThemeId, type AppThemeId, type OfficeBranding } from '@shared/types';
 import { ApiError, api } from '../services/api';
 import OfficeLogo from './OfficeLogo';
 
 interface BrandingEditorSectionProps {
   branding: OfficeBranding;
   onBrandingUpdated: (next: OfficeBranding) => void;
+  onPreviewTheme?: (themeId: AppThemeId) => void;
 }
 
 export default function BrandingEditorSection({
   branding,
-  onBrandingUpdated
+  onBrandingUpdated,
+  onPreviewTheme
 }: BrandingEditorSectionProps) {
   const [form, setForm] = useState({
     officeName: branding.officeName,
@@ -18,7 +20,8 @@ export default function BrandingEditorSection({
     subtitle: branding.subtitle,
     logoDataUrl: branding.logoDataUrl,
     address: branding.address,
-    phone: branding.phone
+    phone: branding.phone,
+    themeId: normalizeThemeId(branding.themeId) as AppThemeId
   });
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -32,7 +35,8 @@ export default function BrandingEditorSection({
       subtitle: branding.subtitle,
       logoDataUrl: branding.logoDataUrl,
       address: branding.address,
-      phone: branding.phone
+      phone: branding.phone,
+      themeId: normalizeThemeId(branding.themeId) as AppThemeId
     });
   }, [branding]);
 
@@ -172,6 +176,39 @@ export default function BrandingEditorSection({
             value={form.address}
             onChange={(e) => setForm((prev) => ({ ...prev, address: e.target.value }))}
           />
+        </div>
+
+        <div className="form-group form-span-2">
+          <label>ثيم وألوان التطبيق الافتراضية للمكتب</label>
+          <div className="theme-swatch-grid">
+            {APP_THEMES.map((theme) => {
+              const selected = form.themeId === theme.id;
+              return (
+                <button
+                  key={theme.id}
+                  type="button"
+                  className={`theme-swatch-card ${selected ? 'active' : ''}`}
+                  aria-pressed={selected}
+                  onClick={() => {
+                    setForm((prev) => ({ ...prev, themeId: theme.id }));
+                    document.documentElement.setAttribute('data-theme', theme.id);
+                    document.body.setAttribute('data-theme', theme.id);
+                    onPreviewTheme?.(theme.id);
+                  }}
+                >
+                  <span className="theme-swatch-dots" aria-hidden="true">
+                    <span className="theme-swatch-dot" style={{ background: theme.previewPrimary }} />
+                    <span className="theme-swatch-dot" style={{ background: theme.previewAccent }} />
+                    <span className="theme-swatch-dot" style={{ background: theme.previewBg }} />
+                  </span>
+                  <span className="theme-swatch-meta">
+                    <span className="theme-swatch-name">{theme.name}</span>
+                    <span className="theme-swatch-desc">{theme.description}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

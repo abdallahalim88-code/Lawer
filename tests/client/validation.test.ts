@@ -155,8 +155,12 @@ describe('Shared Arabic Validation Logic', () => {
   });
 
   it('computes statutory appeal deadlines and evaluates urgency alerts accurately', () => {
+    expect(computeDefaultAppealDeadline('جزئي', '2026-12-01')).toBe('2027-01-10'); // +40d
+    expect(computeDefaultAppealDeadline('كلي', '2026-12-01')).toBe('2027-01-10'); // +40d
     expect(computeDefaultAppealDeadline('ابتدائي', '2026-12-01')).toBe('2027-01-10'); // +40d
     expect(computeDefaultAppealDeadline('استئناف', '2026-12-01')).toBe('2027-01-30'); // +60d
+    expect(computeDefaultAppealDeadline('مستأنف عادي', '2026-12-01')).toBe('2027-01-30'); // +60d
+    expect(computeDefaultAppealDeadline('مستأنف مستعجل', '2026-12-01')).toBe('2026-12-16'); // +15d
     expect(computeDefaultAppealDeadline('إداري', '2026-12-01')).toBe('2027-01-30'); // +60d
     expect(computeDefaultAppealDeadline('نقض', '2026-12-01')).toBe('');
 

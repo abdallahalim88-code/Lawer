@@ -1,24 +1,44 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   Download,
   KeyRound,
+  Laptop,
+  LogOut,
   Pencil,
   Plus,
+  RefreshCw,
   ShieldCheck,
+  Smartphone,
   Trash2,
   Users
 } from 'lucide-react';
-import { USER_ROLE_LABELS, type DemoUser, type OfficeBranding, type UserRole } from '@shared/types';
+import {
+  EMPTY_USER_PERMISSIONS,
+  FULL_USER_PERMISSIONS,
+  resolveUserPermissions,
+  USER_PERMISSION_KEYS,
+  USER_PERMISSION_LABELS,
+  USER_ROLE_LABELS,
+  type ActiveSessionInfo,
+  type AppThemeId,
+  type DemoUser,
+  type LicenseLimits,
+  type OfficeBranding,
+  type UserPermissionKey,
+  type UserPermissions,
+  type UserRole
+} from '@shared/types';
 import { validateDemoUserInput, type DemoUserInput } from '@shared/validation';
 import { api, ApiError } from '../services/api';
 import BrandingEditorSection from '../components/BrandingEditorSection';
+import { BackupListSection } from '../components/BackupListSection';
 import { useToast } from '../components/ToastProvider';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import { EmptyState, FormField, PageHeader, RoleBadge } from '../components/UiPrimitives';
 
 interface UserFormState extends DemoUserInput {
   isActive: boolean;
+  permissions: UserPermissions;
 }
 
 function emptyUserForm(): UserFormState {
@@ -30,7 +50,8 @@ function emptyUserForm(): UserFormState {
     phone: '',
     role: 'lawyer',
     specialty: '',
-    isActive: true
+    isActive: true,
+    permissions: { ...EMPTY_USER_PERMISSIONS }
   };
 }
 
@@ -38,17 +59,27 @@ export function SettingsUsersPage({
   currentUser,
   branding,
   onBrandingUpdated,
+  onSelectTheme,
   onUserUpdated,
-  onNavigate
+  onNavigate: _onNavigate
 }: {
   currentUser: DemoUser;
   branding: OfficeBranding;
   onBrandingUpdated: (next: OfficeBranding) => void;
+  onSelectTheme?: (themeId: AppThemeId) => void;
   onUserUpdated: (user: DemoUser) => void;
   onNavigate: (path: string) => void;
 }) {
   const [users, setUsers] = useState<DemoUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [sessions, setSessions] = useState<ActiveSessionInfo[]>([]);
+  const [sessionLimits, setSessionLimits] = useState<LicenseLimits | null>(null);
+  const [sessionUsage, setSessionUsage] = useState<{
+    activeUsers: number;
+    activeDesktopSessions: number;
+    activeMobileSessions: number;
+  } | null>(null);
+  const [loadingSessions, setLoadingSessions] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<DemoUser | null>(null);
@@ -57,8 +88,6 @@ export function SettingsUsersPage({
   const [saving, setSaving] = useState(false);
 
   const [deletingUser, setDeletingUser] = useState<DemoUser | null>(null);
-  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
-  const [clearing, setClearing] = useState(false);
   const [downloadingBackup, setDownloadingBackup] = useState(false);
 
   // Change own password
@@ -82,9 +111,35 @@ export function SettingsUsersPage({
     }
   }, [showToast]);
 
+  const loadSessions = useCallback(async () => {
+    if (!isAdmin) return;
+    setLoadingSessions(true);
+    try {
+      const res = await api.sessions.list();
+      setSessions(Array.isArray(res?.items) ? res.items : []);
+      setSessionLimits(res?.limits ?? null);
+      setSessionUsage(res?.usage ?? null);
+    } catch {
+      // keep UI clean if mocked endpoint absent in older tests
+    } finally {
+      setLoadingSessions(false);
+    }
+  }, [isAdmin]);
+
   useEffect(() => {
     loadUsers();
-  }, [loadUsers]);
+    loadSessions();
+  }, [loadUsers, loadSessions]);
+
+  const handleRevokeSession = async (sessionId: string) => {
+    try {
+      await api.sessions.revoke(sessionId);
+      showToast('تم إنهاء جلسة الجهاز بنجاح');
+      loadSessions();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر إنهاء الجلسة', 'error');
+    }
+  };
 
   const openCreateModal = () => {
     setEditingUser(null);
@@ -103,10 +158,21 @@ export function SettingsUsersPage({
       phone: u.phone,
       role: u.role,
       specialty: u.specialty,
-      isActive: u.isActive
+      isActive: u.isActive,
+      permissions: resolveUserPermissions(u.role, u.permissions)
     });
     setErrors({});
     setFormOpen(true);
+  };
+
+  const togglePermission = (key: UserPermissionKey) => {
+    setForm((prev) => ({
+      ...prev,
+      permissions: {
+        ...prev.permissions,
+        [key]: !prev.permissions[key]
+      }
+    }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -167,20 +233,6 @@ export function SettingsUsersPage({
     }
   };
 
-  const handleClearDemoData = async () => {
-    setClearing(true);
-    try {
-      const res = await api.clearDemoData();
-      showToast(res.message);
-      setClearConfirmOpen(false);
-      onNavigate('/');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'تعذر تفريغ البيانات', 'error');
-    } finally {
-      setClearing(false);
-    }
-  };
-
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentPassword || !newPassword) {
@@ -227,13 +279,6 @@ export function SettingsUsersPage({
                 <Download size={16} />
                 {downloadingBackup ? 'جارٍ تحضير النسخة...' : 'تحميل نسخة احتياطية (Backup)'}
               </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => setClearConfirmOpen(true)}
-              >
-                <Trash2 size={16} /> تفريغ البيانات التجريبية وتصفير العداد
-              </button>
               <button type="button" className="btn btn-primary" onClick={openCreateModal}>
                 <Plus size={16} /> إضافة مستخدم جديد
               </button>
@@ -254,7 +299,114 @@ export function SettingsUsersPage({
               <span className="muted-caption">تنعكس التعديلات فوراً في الواجهة الرئيسية والتقارير المطبوعة</span>
             </div>
             <div className="card-body">
-              <BrandingEditorSection branding={branding} onBrandingUpdated={onBrandingUpdated} />
+              <BrandingEditorSection
+                branding={branding}
+                onBrandingUpdated={onBrandingUpdated}
+                onPreviewTheme={onSelectTheme}
+              />
+            </div>
+          </section>
+        )}
+
+        {isAdmin && (
+          <section className="card" style={{ gridColumn: '1 / -1' }}>
+            <div className="card-header">
+              <h3 className="card-title">
+                <Laptop size={18} color="var(--color-navy-700)" />
+                الأجهزة المتصلة وحصص الاشتراك (الكمبيوتر والموبايل)
+              </h3>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={loadSessions} disabled={loadingSessions}>
+                <RefreshCw size={14} /> تحديث
+              </button>
+            </div>
+            <div className="card-body stack-md">
+              {sessionUsage && sessionLimits && (
+                <div className="stats-grid">
+                  <div className="stat-card">
+                    <span className="stat-label">المستخدمون النشطون</span>
+                    <strong style={{ fontSize: '1.15rem' }}>
+                      {sessionUsage.activeUsers} / {sessionLimits.maxUsers ?? '∞'}
+                    </strong>
+                  </div>
+                  <div className="stat-card">
+                    <span className="stat-label">أجهزة الكمبيوتر المتصلة</span>
+                    <strong style={{ fontSize: '1.15rem' }}>
+                      {sessionUsage.activeDesktopSessions} / {sessionLimits.maxDesktopDevices ?? '∞'}
+                    </strong>
+                  </div>
+                  <div className="stat-card">
+                    <span className="stat-label">أجهزة الموبايل المتصلة</span>
+                    <strong style={{ fontSize: '1.15rem' }}>
+                      {sessionUsage.activeMobileSessions} /{' '}
+                      {sessionLimits.maxMobileDevices === 0 ? 'غير مفعّل' : (sessionLimits.maxMobileDevices ?? '∞')}
+                    </strong>
+                  </div>
+                </div>
+              )}
+              {sessions.length === 0 ? (
+                <p className="muted-caption">لا توجد جلسات أخرى مسجلة حالياً.</p>
+              ) : (
+                <div className="table-responsive">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>المستخدم</th>
+                        <th>نوع الجهاز</th>
+                        <th>الجهاز / المتصفح</th>
+                        <th>آخر نشاط</th>
+                        <th>إجراء</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sessions.map((s) => (
+                        <tr key={s.id}>
+                          <td>
+                            <strong>{s.fullName}</strong>{' '}
+                            {s.isCurrent && <span className="badge badge-gold">هذا الجهاز</span>}
+                          </td>
+                          <td>
+                            <span className={`badge ${s.deviceType === 'mobile' ? 'badge-gold' : 'badge-navy'}`}>
+                              {s.deviceType === 'mobile' ? (
+                                <><Smartphone size={12} /> موبايل</>
+                              ) : (
+                                <><Laptop size={12} /> كمبيوتر</>
+                              )}
+                            </span>
+                          </td>
+                          <td dir="ltr" style={{ textAlign: 'end' }}>{s.deviceLabel}</td>
+                          <td dir="ltr" style={{ textAlign: 'end', fontSize: '0.8rem' }}>
+                            {s.lastSeenAt ? s.lastSeenAt.slice(0, 16).replace('T', ' ') : '—'}
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => handleRevokeSession(s.id)}
+                            >
+                              <LogOut size={13} /> إنهاء الجلسة
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {isAdmin && (
+          <section className="card" style={{ gridColumn: '1 / -1' }}>
+            <div className="card-header">
+              <h3 className="card-title">
+                <Download size={18} color="var(--color-navy-700)" />
+                مركز النسخ الاحتياطي التلقائي وحماية البيانات
+              </h3>
+              <span className="muted-caption">يتم حفظ نسخة تلقائية يومياً لحماية ملفات المكتب</span>
+            </div>
+            <div className="card-body">
+              <BackupListSection />
             </div>
           </section>
         )}
@@ -310,17 +462,17 @@ export function SettingsUsersPage({
           </div>
         </section>
 
-        {/* System Handover & Reset Card */}
+        {/* Office Data Protection Notice Card */}
         <section className="card">
           <div className="card-header">
             <h3 className="card-title">
-              <AlertTriangle size={18} color="var(--color-warning-fg)" />
-              تهيئة النظام قبل التسليم للمكتب
+              <ShieldCheck size={18} color="var(--color-navy-700)" />
+              حماية بيانات المكتب والنسخ الاحتياطي
             </h3>
           </div>
           <div className="card-body">
             <p style={{ marginTop: 0, fontSize: '0.9rem', color: 'var(--color-ink-secondary)', lineHeight: 1.7 }}>
-              عند تسليم النظام للعمل الفعلي في المكتب، يمكنك تفريغ جميع البيانات التجريبية (العملاء، القضايا، التوكيلات، الأعمال الإدارية، الحسابات، الجلسات، والمهام والأرشيف) مع <strong>تصفير عداد رقم الفايل الورقي</strong> ليبدأ التسلسل التلقائي من الرقم <strong>(1)</strong> مع الإبقاء على حسابات المستخدمين وكلمات المرور.
+              تُحفظ بيانات المكتب محلياً في قاعدة بيانات مؤمّنة مع نسخ احتياطي تلقائي يومي. لحماية ملفات وقضايا المكتب من الحذف الخاطئ، تم قصر عمليات تفريغ البيانات الشامل وإعادة التهيئة على <strong>مهندس الصيانة والدعم الفني</strong> فقط.
             </p>
             {isAdmin ? (
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -333,16 +485,9 @@ export function SettingsUsersPage({
                   <Download size={16} />
                   {downloadingBackup ? 'جارٍ تحضير النسخة...' : 'تحميل نسخة احتياطية (Backup)'}
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  onClick={() => setClearConfirmOpen(true)}
-                >
-                  <Trash2 size={16} /> تفريغ البيانات التجريبية وتصفير العداد
-                </button>
               </div>
             ) : (
-              <div className="badge badge-warning">هذه العملية متاحة لمدير المكتب فقط</div>
+              <div className="badge badge-neutral">النسخ الاحتياطي متاح لإدارة المكتب فقط</div>
             )}
           </div>
         </section>
@@ -374,12 +519,16 @@ export function SettingsUsersPage({
                   <th>الهاتف</th>
                   <th>الدور</th>
                   <th>التخصص / المسمى</th>
+                  <th>الصلاحيات الممنوحة</th>
                   <th>الحالة</th>
                   {isAdmin && <th>إجراءات</th>}
                 </tr>
               </thead>
               <tbody>
-                {users.map((u) => (
+                {users.map((u) => {
+                  const perms = resolveUserPermissions(u.role, u.permissions);
+                  const activeKeys = USER_PERMISSION_KEYS.filter((k) => perms[k]);
+                  return (
                   <tr key={u.id}>
                     <td><span className="badge badge-navy" dir="ltr">{u.username}</span></td>
                     <td><strong>{u.fullName}</strong></td>
@@ -387,6 +536,21 @@ export function SettingsUsersPage({
                     <td dir="ltr" style={{ textAlign: 'end' }}>{u.phone || '—'}</td>
                     <td><RoleBadge role={u.role} /></td>
                     <td>{u.specialty || '—'}</td>
+                    <td>
+                      {u.role === 'admin' || u.role === 'maintenance' ? (
+                        <span className="badge badge-gold">صلاحيات كاملة</span>
+                      ) : activeKeys.length === 0 ? (
+                        <span className="badge badge-neutral">عرض فقط (بدون صلاحيات)</span>
+                      ) : (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                          {activeKeys.map((key) => (
+                            <span key={key} className="badge badge-navy" style={{ fontSize: '0.72rem' }}>
+                              {USER_PERMISSION_LABELS[key]}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
                     <td>
                       <span className={`badge ${u.isActive ? 'badge-success' : 'badge-neutral'}`}>
                         {u.isActive ? 'نشط' : 'موقوف'}
@@ -415,7 +579,8 @@ export function SettingsUsersPage({
                       </td>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -494,7 +659,17 @@ export function SettingsUsersPage({
             <select
               className="select"
               value={form.role}
-              onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
+              onChange={(e) => {
+                const nextRole = e.target.value as UserRole;
+                setForm({
+                  ...form,
+                  role: nextRole,
+                  permissions:
+                    nextRole === 'admin'
+                      ? { ...FULL_USER_PERMISSIONS }
+                      : form.permissions
+                });
+              }}
             >
               <option value="admin">{USER_ROLE_LABELS.admin}</option>
               <option value="lawyer">{USER_ROLE_LABELS.lawyer}</option>
@@ -522,6 +697,61 @@ export function SettingsUsersPage({
               <option value="0">موقوف</option>
             </select>
           </FormField>
+
+          <div className="form-field full-span">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+              <label className="form-label" style={{ margin: 0 }}>
+                صلاحيات الموظف (على الكمبيوتر والموبايل)
+              </label>
+              {form.role !== 'admin' && (
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setForm({ ...form, permissions: { ...FULL_USER_PERMISSIONS } })}
+                  >
+                    منح الكل
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setForm({ ...form, permissions: { ...EMPTY_USER_PERMISSIONS } })}
+                  >
+                    سحب الكل (عرض فقط)
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {form.role === 'admin' ? (
+              <div className="muted-box" style={{ fontSize: '0.86rem' }}>
+                يمتلك مدير المكتب جميع الصلاحيات تلقائياً (الإضافة، التحرير، الحذف، البحث، الطباعة، والتحميل).
+              </div>
+            ) : (
+              <div
+                className="muted-box"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                  gap: 10
+                }}
+              >
+                {USER_PERMISSION_KEYS.map((key) => (
+                  <label
+                    key={key}
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.88rem' }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.permissions[key])}
+                      onChange={() => togglePermission(key)}
+                    />
+                    <span>{USER_PERMISSION_LABELS[key]}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
         </form>
       </Modal>
 
@@ -531,16 +761,6 @@ export function SettingsUsersPage({
         message={deletingUser ? `هل أنت متأكد من حذف المستخدم "${deletingUser.fullName}"؟` : ''}
         onConfirm={handleDelete}
         onCancel={() => setDeletingUser(null)}
-      />
-
-      <ConfirmDialog
-        open={clearConfirmOpen}
-        title="تأكيد تفريغ البيانات التجريبية وتصفير العداد"
-        message="سيتم حذف جميع العملاء والقضايا والتوكيلات والأعمال الإدارية والحسابات والجلسات والمهام والأرشيف وتصفير عداد رقم الفايل ليبدأ التسلسل التلقائي من (1). لن يتم حذف حسابات المستخدمين. هل تريد المتابعة؟"
-        confirmLabel="نعم، تفريغ وتصفير العداد"
-        loading={clearing}
-        onConfirm={handleClearDemoData}
-        onCancel={() => setClearConfirmOpen(false)}
       />
     </div>
   );

@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Eye, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
-import type { Client } from '@shared/types';
+import { Eye, FileText, Pencil, Plus, Printer, Search, Trash2, Users } from 'lucide-react';
+import type { Client, ClientFullReportData, OfficeBranding } from '@shared/types';
 import { validateClientInput, type ClientInput } from '@shared/validation';
 import { api, ApiError } from '../services/api';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
 import { useToast } from '../components/ToastProvider';
 import { ConfirmDialog, Modal } from '../components/Modal';
+import { PrintClientReportModal } from '../components/PrintClientReportModal';
 import { EmptyState, FormField, PageHeader } from '../components/UiPrimitives';
 import { formatDateAr, todayInputDate } from '../utils/format';
 
@@ -21,12 +23,21 @@ function emptyClientForm(): ClientInput {
 }
 
 export function ClientsPage({
+  branding,
   initialSearch = '',
   onNavigate
 }: {
+  branding: OfficeBranding;
   initialSearch?: string;
   onNavigate: (path: string) => void;
 }) {
+  const { can } = useCurrentUser();
+  const canAdd = can('canAdd');
+  const canEdit = can('canEdit');
+  const canDelete = can('canDelete');
+  const canSearch = can('canSearch');
+  const canPrint = can('canPrint');
+
   const [clients, setClients] = useState<Client[]>([]);
   const [search, setSearch] = useState(initialSearch);
   const [loading, setLoading] = useState(true);
@@ -41,7 +52,26 @@ export function ClientsPage({
   const [deletingClient, setDeletingClient] = useState<Client | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [clientReportData, setClientReportData] = useState<ClientFullReportData | null>(null);
+  const [loadingReport, setLoadingReport] = useState(false);
+
   const { showToast } = useToast();
+
+  const openClientReport = async (client: Client) => {
+    setReportModalOpen(true);
+    setClientReportData(null);
+    setLoadingReport(true);
+    try {
+      const data = await api.reports.clientReport(client.id);
+      setClientReportData(data);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر تحميل تقرير العميل', 'error');
+      setReportModalOpen(false);
+    } finally {
+      setLoadingReport(false);
+    }
+  };
 
   useEffect(() => {
     setSearch(initialSearch);
@@ -139,32 +169,47 @@ export function ClientsPage({
         title="بيانات العملاء"
         subtitle="سجل العملاء وملفاتهم المرتبطة بالقضايا والتوكيلات والمستندات."
         actions={
-          <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-            <Plus size={16} /> إضافة عميل جديد
-          </button>
+          <>
+            {canPrint && (
+              <button
+                type="button"
+                className="btn btn-accent"
+                onClick={() => onNavigate('/reports?mode=all-clients')}
+              >
+                <Printer size={16} /> تقرير كل العملاء
+              </button>
+            )}
+            {canAdd && (
+              <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+                <Plus size={16} /> إضافة عميل جديد
+              </button>
+            )}
+          </>
         }
       />
 
-      <div className="filters-bar">
-        <div className="filter-control" style={{ maxWidth: 420 }}>
-          <label htmlFor="clients-search">بحث في العملاء</label>
-          <div style={{ position: 'relative' }}>
-            <input
-              id="clients-search"
-              type="search"
-              className="input"
-              placeholder="ابحث بالاسم، رقم الملف، الهاتف، أو البريد..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+      {canSearch && (
+        <div className="filters-bar">
+          <div className="filter-control" style={{ maxWidth: 420 }}>
+            <label htmlFor="clients-search">بحث في العملاء</label>
+            <div style={{ position: 'relative' }}>
+              <input
+                id="clients-search"
+                type="search"
+                className="input"
+                placeholder="ابحث بالاسم، رقم الملف، الهاتف، أو البريد..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
           </div>
+          {search && (
+            <button type="button" className="btn btn-secondary" onClick={() => setSearch('')}>
+              مسح البحث
+            </button>
+          )}
         </div>
-        {search && (
-          <button type="button" className="btn btn-secondary" onClick={() => setSearch('')}>
-            مسح البحث
-          </button>
-        )}
-      </div>
+      )}
 
       <div className="card">
         {loading ? (
@@ -175,9 +220,11 @@ export function ClientsPage({
             title={search ? 'لا توجد نتائج مطابقة للبحث' : 'لا يوجد عملاء مسجلون بعد'}
             description={search ? 'جرّب تغيير عبارة البحث أو مسح الفلتر.' : 'أضف أول عميل تجريبي لربطه بالقضايا والأرشيف.'}
             action={
-              <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-                <Plus size={16} /> إضافة عميل
-              </button>
+              canAdd ? (
+                <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+                  <Plus size={16} /> إضافة عميل
+                </button>
+              ) : undefined
             }
           />
         ) : (
@@ -245,24 +292,39 @@ export function ClientsPage({
                         >
                           <Eye size={15} />
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm btn-icon"
-                          title="تعديل"
-                          aria-label={`تعديل ${client.name}`}
-                          onClick={() => openEditModal(client)}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm btn-icon"
-                          title="حذف"
-                          aria-label={`حذف ${client.name}`}
-                          onClick={() => setDeletingClient(client)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {canPrint && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            title="تقرير شامل للعميل"
+                            aria-label={`تقرير ${client.name}`}
+                            onClick={() => void openClientReport(client)}
+                          >
+                            <FileText size={15} />
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            title="تعديل"
+                            aria-label={`تعديل ${client.name}`}
+                            onClick={() => openEditModal(client)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm btn-icon"
+                            title="حذف"
+                            aria-label={`حذف ${client.name}`}
+                            onClick={() => setDeletingClient(client)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -380,17 +442,19 @@ export function ClientsPage({
               >
                 <Search size={15} /> قضايا العميل
               </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  const c = viewingClient;
-                  setViewingClient(null);
-                  openEditModal(c);
-                }}
-              >
-                تعديل البيانات
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const c = viewingClient;
+                    setViewingClient(null);
+                    openEditModal(c);
+                  }}
+                >
+                  تعديل البيانات
+                </button>
+              )}
             </>
           )
         }
@@ -442,6 +506,14 @@ export function ClientsPage({
         loading={deleting}
         onConfirm={handleDelete}
         onCancel={() => setDeletingClient(null)}
+      />
+
+      <PrintClientReportModal
+        open={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
+        branding={branding}
+        report={clientReportData}
+        loading={loadingReport}
       />
     </div>
   );

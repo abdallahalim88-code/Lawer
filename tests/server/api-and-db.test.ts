@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { DatabaseSync } from 'node:sqlite';
-import { generateLicenseKey } from '../../scripts/keygen.ts';
+import { generateLicenseKey, signLeaseToken } from '../../scripts/keygen.ts';
 import { createApiRouter } from '../../server/src/app.ts';
 import { createDatabase } from '../../server/src/db/connection.ts';
-import { getMachineId, verifyLicenseKey } from '../../server/src/db/license.ts';
+import { getMachineId, signClockHwm, verifyLicenseKey } from '../../server/src/db/license.ts';
+import { BackupManager } from '../../server/src/repositories/backupManager.ts';
 
 let db: DatabaseSync;
 let dispatch: ReturnType<typeof createApiRouter>;
@@ -216,7 +220,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
     assert.ok(searchRes.data.documents.length >= 1);
   });
 
-  it('protects last active admin and resets demo data cleanly', () => {
+  it('protects last active admin for office admins and restricts demo reset to maintenance only', () => {
     const delLastAdmin = callApi<{ error: string }>('DELETE', '/api/users/usr_1');
     assert.equal(delLastAdmin.status, 409);
 
@@ -229,7 +233,23 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
     });
     assert.equal(newArchivist.status, 201);
 
-    const reset = callApi<{ ok: boolean }>('POST', '/api/demo/reset');
+    // Office admin cannot reset demo data (403)
+    const adminForbiddenReset = callApi<{ error: string }>('POST', '/api/demo/reset');
+    assert.equal(adminForbiddenReset.status, 403);
+
+    // Maintenance engineer CAN reset demo data
+    const maintLogin = callApi<{ token: string }>(
+      'POST',
+      '/api/auth/login',
+      {
+        username: process.env.LAW_OFFICE_MAINT_USER || 'sysmaint',
+        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+      },
+      ''
+    );
+    assert.equal(maintLogin.status, 200);
+
+    const reset = callApi<{ ok: boolean }>('POST', '/api/demo/reset', {}, maintLogin.data.token);
     assert.equal(reset.status, 200);
 
     const usersAfterReset = callApi<Array<{ id: string }>>('GET', '/api/users');
@@ -328,21 +348,35 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
       assert.equal(unauth.status, 401);
     }
 
-    // 2. Non-admin cannot clear demo data or create users (403)
+    // 2. Neither lawyer NOR office admin can clear business data (403 — exclusive to maintenance)
     const lawyerLogin = callApi<{ token: string }>('POST', '/api/auth/login', {
       username: 'noura',
       password: process.env.LAW_OFFICE_DEMO_USER_PASS || 'REMOVED_COMPROMISED_SECRET'
     }, '');
     assert.equal(lawyerLogin.status, 200);
-    const forbiddenClear = callApi<{ error: string }>('POST', '/api/system/clear-demo', {}, lawyerLogin.data.token);
-    assert.equal(forbiddenClear.status, 403);
+    const forbiddenClearLawyer = callApi<{ error: string }>('POST', '/api/system/clear-demo', {}, lawyerLogin.data.token);
+    assert.equal(forbiddenClearLawyer.status, 403);
+
+    const forbiddenClearAdmin = callApi<{ error: string }>('POST', '/api/system/clear-demo', {});
+    assert.equal(forbiddenClearAdmin.status, 403);
 
     // 3. Auto-increment paper file numbers start after seeded items (6 cases -> next is 7)
     const nextCaseNum = callApi<{ nextNumber: string }>('GET', '/api/cases/next-paper-number');
     assert.equal(nextCaseNum.data.nextNumber, '7');
 
-    // 4. Clear demo data & reset counters
-    const cleared = callApi<{ ok: boolean }>('POST', '/api/system/clear-demo');
+    // 4. Maintenance engineer clears business data & resets counters
+    const maintLogin = callApi<{ token: string }>(
+      'POST',
+      '/api/auth/login',
+      {
+        username: process.env.LAW_OFFICE_MAINT_USER || 'sysmaint',
+        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+      },
+      ''
+    );
+    assert.equal(maintLogin.status, 200);
+
+    const cleared = callApi<{ ok: boolean }>('POST', '/api/system/clear-demo', {}, maintLogin.data.token);
     assert.equal(cleared.status, 200);
 
     // All business tables empty, users preserved
@@ -676,6 +710,74 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
     assert.equal(appealFiltered.status, 200);
     assert.ok(appealFiltered.data.length >= 2);
     assert.ok(appealFiltered.data.every((c) => c.litigationDegree === 'استئناف'));
+
+    const createdPartialFamily = callApi<{ id: string; caseType: string; litigationDegree: string; appealDeadline: string }>(
+      'POST',
+      '/api/cases',
+      {
+        caseNumber: 'CASE-DEG-PARTIAL',
+        title: 'دعوى أسرة جزئي',
+        clientId: 'cli_1',
+        caseType: 'أحوال شخصية - أسرة',
+        litigationDegree: 'جزئي',
+        court: 'محكمة الأسرة',
+        opponent: 'خصم تجريبي',
+        assignedLawyerName: 'المستشار محمود أحمد الجعيص',
+        status: 'open',
+        openedAt: '2026-11-01',
+        judgmentDate: '2026-12-01'
+      }
+    );
+    assert.equal(createdPartialFamily.status, 201);
+    assert.equal(createdPartialFamily.data.litigationDegree, 'جزئي');
+    assert.equal(createdPartialFamily.data.appealDeadline, '2027-01-10');
+
+    const createdFullEconomic = callApi<{ id: string; caseType: string; litigationDegree: string; appealDeadline: string }>(
+      'POST',
+      '/api/cases',
+      {
+        caseNumber: 'CASE-DEG-FULL',
+        title: 'دعوى اقتصادية كلي',
+        clientId: 'cli_2',
+        caseType: 'اقتصادي',
+        litigationDegree: 'كلي',
+        court: 'المحكمة الاقتصادية',
+        opponent: 'شركة تجريبية',
+        assignedLawyerName: 'المستشار محمود أحمد الجعيص',
+        status: 'open',
+        openedAt: '2026-11-01',
+        judgmentDate: '2026-12-01'
+      }
+    );
+    assert.equal(createdFullEconomic.status, 201);
+    assert.equal(createdFullEconomic.data.litigationDegree, 'كلي');
+    assert.equal(createdFullEconomic.data.appealDeadline, '2027-01-10');
+
+    const createdPersonalImprisonment = callApi<{ id: string; caseType: string }>(
+      'POST',
+      '/api/cases',
+      {
+        caseNumber: 'CASE-PS-HABS',
+        title: 'دعوى حبس متجمد نفقة',
+        clientId: 'cli_2',
+        caseType: 'أحوال شخصية - حبس',
+        litigationDegree: 'جزئي',
+        court: 'محكمة الأسرة',
+        opponent: 'خصم تجريبي',
+        assignedLawyerName: 'المستشار محمود أحمد الجعيص',
+        status: 'open',
+        openedAt: '2026-11-01'
+      }
+    );
+    assert.equal(createdPersonalImprisonment.status, 201);
+
+    const allPersonalStatus = callApi<Array<{ caseNumber: string; caseType: string }>>(
+      'GET',
+      `/api/cases?caseType=${encodeURIComponent('أحوال شخصية')}`
+    );
+    assert.equal(allPersonalStatus.status, 200);
+    assert.ok(allPersonalStatus.data.some((c) => c.caseNumber === 'CASE-DEG-PARTIAL'));
+    assert.ok(allPersonalStatus.data.some((c) => c.caseNumber === 'CASE-PS-HABS'));
   });
 
   it('enforces TRIAL quotas (10 records per section & 1 user) and unlocks unlimited creation on PRO upgrade', () => {
@@ -684,7 +786,17 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
     assert.equal(trialAct.status, 200);
     assert.equal(trialAct.data.plan, 'TRIAL');
 
-    const cleared = callApi<{ ok: boolean }>('POST', '/api/system/clear-demo');
+    const maintLogin = callApi<{ token: string }>(
+      'POST',
+      '/api/auth/login',
+      {
+        username: process.env.LAW_OFFICE_MAINT_USER || 'sysmaint',
+        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+      },
+      ''
+    );
+    assert.equal(maintLogin.status, 200);
+    const cleared = callApi<{ ok: boolean }>('POST', '/api/system/clear-demo', {}, maintLogin.data.token);
     assert.equal(cleared.status, 200);
 
     // 1 user limit: demo already has >= 1 user, adding another must fail with developer contact
@@ -934,6 +1046,807 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
       assert.equal(secondAttempt.statusCode, 409);
     } finally {
       freshDb.close();
+    }
+  });
+
+  it('safely reopens database after clearing demo data and adding real clients without re-seeding demo rows', async () => {
+    const { seedDemoData } = await import('../../server/src/db/seed.ts');
+    const maintLogin = callApi<{ token: string }>(
+      'POST',
+      '/api/auth/login',
+      {
+        username: process.env.LAW_OFFICE_MAINT_USER || 'sysmaint',
+        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+      },
+      ''
+    );
+    assert.equal(maintLogin.status, 200);
+    const cleared = callApi<{ ok: boolean }>('POST', '/api/system/clear-demo', {}, maintLogin.data.token);
+    assert.equal(cleared.status, 200);
+
+    const realClient = callApi<{ id: string }>('POST', '/api/clients', {
+      name: 'عميل حقيقي بعد التفريغ',
+      fileNumber: 'REAL-1',
+      phone: '01011223344'
+    });
+    assert.equal(realClient.status, 201);
+
+    // Simulate server restart running seedDemoData(db, false) on existing real DB
+    assert.doesNotThrow(() => seedDemoData(db, false));
+
+    const poas = callApi<Array<unknown>>('GET', '/api/poa');
+    assert.equal(poas.status, 200);
+    assert.equal(poas.data.length, 0);
+  });
+
+  it('initializes clean zero-data database for distribution with hidden maintenance user and default terms', () => {
+    const cleanDb = createDatabase(':memory:', { mode: 'clean' });
+    try {
+      const counts = {
+        clients: (cleanDb.prepare('SELECT COUNT(*) AS c FROM clients').get() as { c: number }).c,
+        cases: (cleanDb.prepare('SELECT COUNT(*) AS c FROM cases').get() as { c: number }).c,
+        hearings: (cleanDb.prepare('SELECT COUNT(*) AS c FROM hearings').get() as { c: number }).c,
+        poas: (cleanDb.prepare('SELECT COUNT(*) AS c FROM powers_of_attorney').get() as { c: number }).c,
+        adminWorks: (cleanDb.prepare('SELECT COUNT(*) AS c FROM admin_works').get() as { c: number }).c,
+        accounts: (cleanDb.prepare('SELECT COUNT(*) AS c FROM account_entries').get() as { c: number }).c,
+        nonMaintUsers: (
+          cleanDb.prepare("SELECT COUNT(*) AS c FROM users WHERE role != 'maintenance'").get() as { c: number }
+        ).c,
+        maintUsers: (
+          cleanDb.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'maintenance'").get() as { c: number }
+        ).c,
+        terms: (cleanDb.prepare('SELECT COUNT(*) AS c FROM lookup_terms').get() as { c: number }).c
+      };
+
+      assert.equal(counts.clients, 0);
+      assert.equal(counts.cases, 0);
+      assert.equal(counts.hearings, 0);
+      assert.equal(counts.poas, 0);
+      assert.equal(counts.adminWorks, 0);
+      assert.equal(counts.accounts, 0);
+      assert.equal(counts.nonMaintUsers, 0);
+      assert.equal(counts.maintUsers, 1);
+      assert.ok(counts.terms >= 20);
+
+      const cleanRouter = createApiRouter(cleanDb);
+      const brandingRes = cleanRouter('GET', '/api/branding', {});
+      assert.equal(brandingRes.statusCode, 200);
+      assert.equal((brandingRes.data as { isConfigured: boolean }).isConfigured, false);
+    } finally {
+      cleanDb.close();
+    }
+  });
+
+  it('lets maintenance engineer manage custom lookup terms, apply custom appeal days, and run zero-data factory reset', () => {
+    // Normal admin can read terms but cannot mutate terms or run factory reset
+    const readTermsRes = callApi<{ caseTypes: string[]; litigationDegrees: string[] }>('GET', '/api/terms');
+    assert.equal(readTermsRes.status, 200);
+    assert.ok(readTermsRes.data.caseTypes.includes('اقتصادي'));
+    assert.ok(readTermsRes.data.caseTypes.includes('أحوال شخصية - أسرة'));
+    assert.ok(readTermsRes.data.caseTypes.includes('أحوال شخصية - حبس'));
+
+    const forbiddenCreate = callApi<{ error: string }>('POST', '/api/maintenance/terms', {
+      category: 'case_types',
+      label: 'تحكيم دولي'
+    });
+    assert.equal(forbiddenCreate.status, 403);
+
+    const forbiddenReset = callApi<{ error: string }>('POST', '/api/maintenance/factory-reset', {});
+    assert.equal(forbiddenReset.status, 403);
+
+    // Log in as hidden maintenance engineer (sysmaint)
+    const maintLogin = dispatch('POST', '/api/auth/login', {
+      username: 'sysmaint',
+      password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+    });
+    assert.equal(maintLogin.statusCode, 200);
+    const maintToken = (maintLogin.data as { token: string }).token;
+
+    const addCaseType = dispatch(
+      'POST',
+      '/api/maintenance/terms',
+      { category: 'case_types', label: 'تحكيم دولي' },
+      { sessionToken: maintToken }
+    );
+    assert.equal(addCaseType.statusCode, 201);
+    const createdTermId = (addCaseType.data as { id: string }).id;
+
+    const addDegree = dispatch(
+      'POST',
+      '/api/maintenance/terms',
+      { category: 'litigation_degrees', label: 'مستعجل', appealDays: 15 },
+      { sessionToken: maintToken }
+    );
+    assert.equal(addDegree.statusCode, 201);
+
+    const updateCaseType = dispatch(
+      'PUT',
+      `/api/maintenance/terms/${createdTermId}`,
+      { label: 'تحكيم تجاري دولي' },
+      { sessionToken: maintToken }
+    );
+    assert.equal(updateCaseType.statusCode, 200);
+
+    // Custom litigation degree computes custom 15-day appeal deadline
+    const customCase = callApi<{ id: string; appealDeadline: string }>('POST', '/api/cases', {
+      caseNumber: 'CASE-URGENT-15',
+      title: 'دعوى مستعجلة مخصصة',
+      clientId: 'cli_1',
+      caseType: 'تحكيم تجاري دولي',
+      litigationDegree: 'مستعجل',
+      court: 'محكمة الأمور المستعجلة',
+      opponent: 'خصم',
+      assignedLawyerName: 'أ. طارق',
+      status: 'open',
+      openedAt: '2026-11-01',
+      judgmentDate: '2026-12-01'
+    });
+    assert.equal(customCase.status, 201);
+    assert.equal(customCase.data.appealDeadline, '2026-12-16');
+
+    // Zero-data factory reset preserving custom terms
+    const factoryRes = dispatch(
+      'POST',
+      '/api/maintenance/factory-reset',
+      { resetTerms: false },
+      { sessionToken: maintToken }
+    );
+    assert.equal(factoryRes.statusCode, 200);
+    const factoryPayload = factoryRes.data as {
+      ok: boolean;
+      branding: { isConfigured: boolean };
+      license: { valid: boolean };
+      health: { tableCounts: Record<string, number> };
+    };
+    assert.equal(factoryPayload.ok, true);
+    assert.equal(factoryPayload.branding.isConfigured, false);
+    assert.equal(factoryPayload.license.valid, false);
+    assert.equal(factoryPayload.health.tableCounts.clients, 0);
+    assert.equal(factoryPayload.health.tableCounts.cases, 0);
+    assert.equal(factoryPayload.health.tableCounts.users, 1);
+
+    const termsAfterReset = dispatch('GET', '/api/terms', {}, { sessionToken: maintToken });
+    assert.equal(termsAfterReset.statusCode, 200);
+    assert.ok((termsAfterReset.data as { caseTypes: string[] }).caseTypes.includes('تحكيم تجاري دولي'));
+  });
+
+  it('creates rotating daily auto-backups, instant snapshots, and preserves current machine license on restore', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sanad_bk_test_'));
+    try {
+      const cleanDb = createDatabase(':memory:', { mode: 'clean' });
+      const manager = new BackupManager(cleanDb, tempDir, 3);
+
+      // Untouched 0-data unconfigured DB should not create auto-backup yet
+      assert.equal(manager.ensureDailyAutoBackup(new Date('2026-12-01T10:00:00Z')), null);
+
+      // Once configured / data exists, daily auto-backups rotate keeping max 3 auto snapshots
+      cleanDb.prepare("UPDATE office_settings SET is_configured = 1 WHERE id = 'default'").run();
+      for (const day of ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04']) {
+        const created = manager.ensureDailyAutoBackup(new Date(`${day}T10:00:00Z`));
+        assert.ok(created);
+      }
+      const autoList = manager.listBackups().filter((b) => b.kind === 'auto');
+      assert.equal(autoList.length, 3);
+      assert.ok(autoList.some((b) => b.filename === 'sanad_auto_2026-12-04.sqlite'));
+      assert.ok(!autoList.some((b) => b.filename === 'sanad_auto_2026-12-01.sqlite'));
+
+      cleanDb.close();
+
+      // Test API backup list/create/download and restoring old-PC backup onto a newly activated PC
+      const apiBackupRouter = createApiRouter(db, { backupDir: tempDir });
+      const createdRes = apiBackupRouter('POST', '/api/system/backups', {}, { sessionToken: adminToken });
+      assert.equal(createdRes.statusCode, 201);
+      const createdFilename = (createdRes.data as { created: { filename: string } }).created.filename;
+
+      const listRes = apiBackupRouter('GET', '/api/system/backups', {}, { sessionToken: adminToken });
+      assert.equal(listRes.statusCode, 200);
+      assert.ok((listRes.data as { items: Array<{ filename: string }> }).items.some((i) => i.filename === createdFilename));
+
+      const dlRes = apiBackupRouter('GET', `/api/system/backups/${createdFilename}`, {}, { sessionToken: adminToken });
+      assert.equal(dlRes.statusCode, 200);
+      assert.ok(dlRes.binary && dlRes.binary.buffer.subarray(0, 15).toString('utf8') === 'SQLite format 3');
+
+      // Simulate backup coming from an OLD machine with a mismatched license key
+      const oldPcDb = createDatabase(':memory:', { mode: 'demo' });
+      const oldPcKey = generateLicenseKey({ machineId: 'OLD-PC-9999-8888', days: 365, plan: 'PRO' }).serialKey;
+      oldPcDb.prepare("UPDATE office_settings SET license_key = ?, office_name = 'مكتب من جهاز قديم' WHERE id = 'default'").run(oldPcKey);
+      const oldBackupPath = path.join(tempDir, 'sanad_manual_2026-12-13_00-00-00.sqlite');
+      oldPcDb.prepare('VACUUM INTO ?').run(oldBackupPath);
+      oldPcDb.close();
+
+      // Maint user restores old-PC backup onto current newly activated PC
+      const maintLogin = apiBackupRouter('POST', '/api/auth/login', {
+        username: 'sysmaint',
+        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+      });
+      assert.equal(maintLogin.statusCode, 200);
+      const maintToken = (maintLogin.data as { token: string }).token;
+
+      const restoreOldRes = apiBackupRouter(
+        'POST',
+        '/api/maintenance/backups/sanad_manual_2026-12-13_00-00-00.sqlite/restore',
+        {},
+        { sessionToken: maintToken }
+      );
+      assert.equal(restoreOldRes.statusCode, 200);
+
+      // Verify old PC's data/branding was restored AND current PC stayed validly licensed!
+      const licAfter = apiBackupRouter('GET', '/api/license/status', {}, { sessionToken: maintToken });
+      assert.equal((licAfter.data as { valid: boolean }).valid, true);
+      const brandAfter = apiBackupRouter('GET', '/api/branding', {});
+      assert.equal((brandAfter.data as { officeName: string }).officeName, 'مكتب من جهاز قديم');
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('includes updated Egyptian case types and litigation degrees and migrates legacy databases', () => {
+    const termsRes = callApi<{ caseTypes: string[]; litigationDegrees: string[] }>('GET', '/api/terms');
+    assert.equal(termsRes.status, 200);
+    assert.ok(termsRes.data.caseTypes.includes('جزئي'));
+    assert.ok(!termsRes.data.caseTypes.includes('جزائي'));
+    assert.ok(termsRes.data.caseTypes.includes('جنح'));
+    assert.ok(termsRes.data.caseTypes.includes('جنح جزئي'));
+    assert.ok(termsRes.data.caseTypes.includes('جنح مستأنف'));
+    assert.ok(termsRes.data.litigationDegrees.includes('مستأنف عادي'));
+    assert.ok(termsRes.data.litigationDegrees.includes('مستأنف مستعجل'));
+
+    const normalAppeal = callApi<{ appealDeadline: string }>('POST', '/api/cases', {
+      paperFileNumber: '401',
+      caseNumber: 'CASE-EG-201',
+      title: 'استئناف عادي اختباري',
+      clientId: 'cli_1',
+      caseType: 'جنح مستأنف',
+      litigationDegree: 'مستأنف عادي',
+      court: 'محكمة جنوب القاهرة الابتدائية',
+      opponent: 'خصم اختباري',
+      assignedLawyerName: 'د. فهد القحطاني',
+      status: 'open',
+      openedAt: '2026-03-01',
+      judgmentDate: '2026-03-01'
+    });
+    assert.equal(normalAppeal.status, 201);
+    assert.equal(normalAppeal.data.appealDeadline, '2026-04-30');
+
+    const urgentAppeal = callApi<{ appealDeadline: string }>('POST', '/api/cases', {
+      paperFileNumber: '402',
+      caseNumber: 'CASE-EG-202',
+      title: 'استئناف مستعجل اختباري',
+      clientId: 'cli_1',
+      caseType: 'جنح جزئي',
+      litigationDegree: 'مستأنف مستعجل',
+      court: 'محكمة القاهرة للأمور المستعجلة',
+      opponent: 'خصم مستعجل',
+      assignedLawyerName: 'د. فهد القحطاني',
+      status: 'open',
+      openedAt: '2026-03-01',
+      judgmentDate: '2026-03-01'
+    });
+    assert.equal(urgentAppeal.status, 201);
+    assert.equal(urgentAppeal.data.appealDeadline, '2026-03-16');
+
+    // Simulate an older DB before v2 Egyptian terms migration and verify reopen migrates cleanly
+    const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sanad-terms-v2-'));
+    try {
+      const legacyPath = path.join(legacyDir, 'legacy.sqlite');
+      const legacyDb1 = createDatabase(legacyPath);
+      legacyDb1.prepare("DELETE FROM system_meta WHERE key = 'terms_v2_eg_migrated'").run();
+      legacyDb1
+        .prepare("DELETE FROM lookup_terms WHERE label IN ('جزئي', 'جنح جزئي', 'جنح مستأنف', 'مستأنف عادي', 'مستأنف مستعجل')")
+        .run();
+      legacyDb1
+        .prepare(
+          "INSERT INTO lookup_terms (id, category, label, appeal_days, sort_order, is_system, created_at) VALUES ('legacy_term_1', 'case_types', 'جزائي', NULL, 30, 1, '2026-01-01')"
+        )
+        .run();
+      legacyDb1.close();
+
+      const legacyDb2 = createDatabase(legacyPath);
+      const legacyRouter = createApiRouter(legacyDb2);
+      const { serialKey } = generateLicenseKey({ machineId: getMachineId(), days: 30, plan: 'PRO' });
+      assert.equal(legacyRouter('POST', '/api/license/activate', { serialKey }).statusCode, 200);
+      const legacyLogin = legacyRouter('POST', '/api/auth/login', {
+        username: 'admin',
+        password: process.env.LAW_OFFICE_ADMIN_PASS || 'REMOVED_COMPROMISED_SECRET'
+      });
+      assert.equal(legacyLogin.statusCode, 200);
+      const legacyToken = (legacyLogin.data as { token: string }).token;
+      const migTermsRes = legacyRouter('GET', '/api/terms', undefined, { sessionToken: legacyToken });
+      assert.equal(migTermsRes.statusCode, 200);
+      const migTerms = migTermsRes.data as {
+        caseTypes: string[];
+        litigationDegrees: string[];
+      };
+      assert.ok(migTerms.caseTypes.includes('جزئي'));
+      assert.ok(!migTerms.caseTypes.includes('جزائي'));
+      assert.ok(migTerms.caseTypes.includes('جنح جزئي'));
+      assert.ok(migTerms.caseTypes.includes('جنح مستأنف'));
+      assert.ok(migTerms.litigationDegrees.includes('مستأنف عادي'));
+      assert.ok(migTerms.litigationDegrees.includes('مستأنف مستعجل'));
+      legacyDb2.close();
+    } finally {
+      try {
+        fs.rmSync(legacyDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      } catch {
+        // Ignore transient Windows temp folder lock after SQLite close
+      }
+    }
+  });
+
+  it('enforces granular employee permissions added and revoked by admin across API endpoints', () => {
+    const createEmp = callApi<{
+      id: string;
+      username: string;
+      permissions: {
+        canAdd: boolean;
+        canEdit: boolean;
+        canDelete: boolean;
+        canSearch: boolean;
+        canPrint: boolean;
+        canDownload: boolean;
+      };
+    }>('POST', '/api/users', {
+      username: 'emp_restricted',
+      password: 'EmpPass@2026',
+      fullName: 'أ. موظف مقيد',
+      email: 'emp@sanad.local',
+      role: 'lawyer'
+    });
+    assert.equal(createEmp.status, 201);
+    assert.deepEqual(createEmp.data.permissions, {
+      canAdd: false,
+      canEdit: false,
+      canDelete: false,
+      canSearch: false,
+      canPrint: false,
+      canDownload: false
+    });
+
+    const empLogin = dispatch('POST', '/api/auth/login', {
+      username: 'emp_restricted',
+      password: 'EmpPass@2026'
+    });
+    assert.equal(empLogin.statusCode, 200);
+    const empToken = (empLogin.data as { token: string }).token;
+    const empOpts = { sessionToken: empToken };
+
+    // Without granted permissions, search, add, edit, delete, and backup download are blocked
+    assert.equal(dispatch('GET', '/api/cases', undefined, empOpts).statusCode, 200);
+    assert.equal(dispatch('GET', '/api/search?type=cases&q=CASE', undefined, empOpts).statusCode, 403);
+    assert.equal(dispatch('GET', '/api/cases?search=CASE', undefined, empOpts).statusCode, 403);
+    assert.equal(dispatch('GET', '/api/clients?search=أ', undefined, empOpts).statusCode, 403);
+    assert.equal(
+      dispatch('POST', '/api/clients', { name: 'عميل مرفوض', fileNumber: 'C-900', phone: '01012345678' }, empOpts).statusCode,
+      403
+    );
+    assert.equal(dispatch('PUT', '/api/cases/case_1', { status: 'closed' }, empOpts).statusCode, 403);
+    assert.equal(dispatch('DELETE', '/api/tasks/tsk_1', undefined, empOpts).statusCode, 403);
+    assert.equal(dispatch('GET', '/api/system/backup', undefined, empOpts).statusCode, 403);
+
+    // Admin grants Search + Add permissions
+    const grantAddSearch = callApi<{ permissions: Record<string, boolean> }>('PUT', `/api/users/${createEmp.data.id}`, {
+      username: 'emp_restricted',
+      fullName: 'أ. موظف مقيد',
+      email: 'emp@sanad.local',
+      role: 'lawyer',
+      isActive: true,
+      permissions: {
+        canAdd: true,
+        canEdit: false,
+        canDelete: false,
+        canSearch: true,
+        canPrint: false,
+        canDownload: false
+      }
+    });
+    assert.equal(grantAddSearch.status, 200);
+    assert.equal(grantAddSearch.data.permissions.canAdd, true);
+    assert.equal(grantAddSearch.data.permissions.canSearch, true);
+
+    assert.equal(dispatch('GET', '/api/search?type=cases&q=CASE', undefined, empOpts).statusCode, 200);
+    assert.equal(dispatch('GET', '/api/cases?search=CASE', undefined, empOpts).statusCode, 200);
+
+    const addedClient = dispatch(
+      'POST',
+      '/api/clients',
+      { name: 'عميل مصرح بإضافته', fileNumber: 'C-EMP-1', phone: '01099887766' },
+      empOpts
+    );
+    assert.equal(addedClient.statusCode, 201);
+    const createdClientId = (addedClient.data as { id: string }).id;
+
+    // Edit & Delete remain blocked until explicitly granted
+    assert.equal(
+      dispatch(
+        'PUT',
+        `/api/clients/${createdClientId}`,
+        { name: 'تعديل مرفوض', fileNumber: 'C-EMP-1', phone: '01099887766' },
+        empOpts
+      ).statusCode,
+      403
+    );
+    assert.equal(dispatch('DELETE', `/api/clients/${createdClientId}`, undefined, empOpts).statusCode, 403);
+
+    // Admin grants Edit + Delete + Print + Download, and revokes Search
+    const grantEditDeleteRevokeSearch = callApi<{ permissions: Record<string, boolean> }>(
+      'PUT',
+      `/api/users/${createEmp.data.id}`,
+      {
+        username: 'emp_restricted',
+        fullName: 'أ. موظف مقيد',
+        email: 'emp@sanad.local',
+        role: 'lawyer',
+        isActive: true,
+        permissions: {
+          canAdd: true,
+          canEdit: true,
+          canDelete: true,
+          canSearch: false,
+          canPrint: true,
+          canDownload: true
+        }
+      }
+    );
+    assert.equal(grantEditDeleteRevokeSearch.status, 200);
+
+    assert.equal(dispatch('GET', '/api/search?type=cases&q=CASE', undefined, empOpts).statusCode, 403);
+    assert.equal(
+      dispatch(
+        'PUT',
+        `/api/clients/${createdClientId}`,
+        { name: 'تعديل مسموح الآن', fileNumber: 'C-EMP-1', phone: '01099887766' },
+        empOpts
+      ).statusCode,
+      200
+    );
+    assert.equal(dispatch('DELETE', `/api/clients/${createdClientId}`, undefined, empOpts).statusCode, 200);
+
+    const meRes = dispatch('GET', '/api/auth/me', undefined, empOpts);
+    assert.equal(meRes.statusCode, 200);
+    assert.deepEqual((meRes.data as { user: { permissions: Record<string, boolean> } }).user.permissions, {
+      canAdd: true,
+      canEdit: true,
+      canDelete: true,
+      canSearch: false,
+      canPrint: true,
+      canDownload: true
+    });
+  });
+
+  it('lets maintenance engineer suspend, reactivate, reset password, and delete any user including sole admin', () => {
+    const maintLogin = dispatch('POST', '/api/auth/login', {
+      username: process.env.LAW_OFFICE_MAINT_USER || 'sysmaint',
+      password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+    });
+    assert.equal(maintLogin.statusCode, 200);
+    const maintOpts = { sessionToken: (maintLogin.data as { token: string }).token };
+
+    // Non-maintenance user (including office admin) cannot call maintenance toggle-active endpoint
+    assert.equal(
+      dispatch('POST', '/api/maintenance/users/usr_1/toggle-active', { isActive: false }, { sessionToken: adminToken }).statusCode,
+      403
+    );
+
+    // Maintenance suspends sole active office admin (usr_1) and immediately revokes active sessions
+    const suspendRes = dispatch('POST', '/api/maintenance/users/usr_1/toggle-active', { isActive: false }, maintOpts);
+    assert.equal(suspendRes.statusCode, 200);
+    assert.equal((suspendRes.data as { isActive: boolean }).isActive, false);
+
+    // Existing admin session is immediately invalidated (401) and re-login is blocked (403)
+    assert.equal(dispatch('GET', '/api/cases', undefined, { sessionToken: adminToken }).statusCode, 401);
+    assert.equal(
+      dispatch('POST', '/api/auth/login', {
+        username: 'admin',
+        password: process.env.LAW_OFFICE_ADMIN_PASS || 'REMOVED_COMPROMISED_SECRET'
+      }).statusCode,
+      403
+    );
+
+    // Maintenance reactivates usr_1 and resets password without needing old password
+    const activateRes = dispatch('POST', '/api/maintenance/users/usr_1/toggle-active', { isActive: true }, maintOpts);
+    assert.equal(activateRes.statusCode, 200);
+    assert.equal((activateRes.data as { isActive: boolean }).isActive, true);
+
+    const resetPassRes = dispatch(
+      'PUT',
+      '/api/users/usr_1',
+      {
+        username: 'admin',
+        password: 'NewAdminPass@2027',
+        fullName: 'المستشار القانوني للمكتب',
+        email: 'admin@demo.local',
+        role: 'admin',
+        isActive: true
+      },
+      maintOpts
+    );
+    assert.equal(resetPassRes.statusCode, 200);
+
+    const reloginAdmin = dispatch('POST', '/api/auth/login', {
+      username: 'admin',
+      password: 'NewAdminPass@2027'
+    });
+    assert.equal(reloginAdmin.statusCode, 200);
+
+    // Maintenance can even delete the sole active admin and create a replacement admin
+    const deleteSoleAdmin = dispatch('DELETE', '/api/users/usr_1', undefined, maintOpts);
+    assert.equal(deleteSoleAdmin.statusCode, 200);
+
+    const createNewAdmin = dispatch(
+      'POST',
+      '/api/users',
+      {
+        username: 'new_office_owner',
+        password: 'OwnerPass@2027',
+        fullName: 'المستشار المالك الجديد',
+        email: 'owner@sanad.local',
+        role: 'admin',
+        isActive: true
+      },
+      maintOpts
+    );
+    assert.equal(createNewAdmin.statusCode, 201);
+    assert.equal((createNewAdmin.data as { role: string }).role, 'admin');
+  });
+
+  it('persists office color theme changes and enforces admin/maintenance access', () => {
+    const lawyerLogin = dispatch('POST', '/api/auth/login', {
+      username: 'noura',
+      password: process.env.LAW_OFFICE_DEMO_USER_PASS || 'REMOVED_COMPROMISED_SECRET'
+    });
+    assert.equal(lawyerLogin.statusCode, 200);
+    const lawyerOpts = { sessionToken: (lawyerLogin.data as { token: string }).token };
+
+    // Lawyer cannot change global office theme
+    assert.equal(dispatch('PUT', '/api/settings/theme', { themeId: 'emerald-court' }, lawyerOpts).statusCode, 403);
+
+    // Invalid theme rejected with 400
+    assert.equal(dispatch('PUT', '/api/settings/theme', { themeId: 'non-existent' }, { sessionToken: adminToken }).statusCode, 400);
+
+    // Admin updates theme and it persists in GET /api/branding
+    const updateRes = dispatch('PUT', '/api/settings/theme', { themeId: 'emerald-court' }, { sessionToken: adminToken });
+    assert.equal(updateRes.statusCode, 200);
+    assert.equal((updateRes.data as { themeId: string }).themeId, 'emerald-court');
+
+    const brandRes = dispatch('GET', '/api/branding');
+    assert.equal(brandRes.statusCode, 200);
+    assert.equal((brandRes.data as { themeId: string }).themeId, 'emerald-court');
+  });
+
+  it('generates separate client report, full office overview report, and enforces canPrint', () => {
+    // Admin has full print access
+    const clientReportRes = callApi<{
+      client: { id: string; name: string };
+      cases: Array<{ id: string }>;
+      poas: Array<unknown>;
+      accountsSummary: { totalFeesAgreed: number };
+      documents: Array<unknown>;
+    }>('GET', '/api/clients/cli_1/report');
+    assert.equal(clientReportRes.status, 200);
+    assert.equal(clientReportRes.data.client.id, 'cli_1');
+    assert.ok(clientReportRes.data.cases.length >= 1);
+    assert.ok(typeof clientReportRes.data.accountsSummary.totalFeesAgreed === 'number');
+
+    const overviewRes = callApi<{
+      stats: { totalClients: number; totalCases: number };
+      clients: Array<{ id: string }>;
+      cases: Array<{ id: string }>;
+    }>('GET', '/api/reports/overview');
+    assert.equal(overviewRes.status, 200);
+    assert.ok(overviewRes.data.stats.totalClients >= 5);
+    assert.ok(overviewRes.data.stats.totalCases >= 6);
+    assert.equal(overviewRes.data.clients.length, overviewRes.data.stats.totalClients);
+    assert.equal(overviewRes.data.cases.length, overviewRes.data.stats.totalCases);
+
+    // Missing client returns 404
+    assert.equal(callApi('GET', '/api/clients/does_not_exist/report').status, 404);
+
+    // Restricted employee without canPrint gets 403
+    const lawyerLogin = dispatch('POST', '/api/auth/login', {
+      username: 'noura',
+      password: process.env.LAW_OFFICE_DEMO_USER_PASS || 'REMOVED_COMPROMISED_SECRET'
+    });
+    const lawyerOpts = { sessionToken: (lawyerLogin.data as { token: string }).token };
+    assert.equal(dispatch('GET', '/api/clients/cli_1/report', undefined, lawyerOpts).statusCode, 403);
+    assert.equal(dispatch('GET', '/api/reports/overview', undefined, lawyerOpts).statusCode, 403);
+  });
+
+  it('enforces per-subscriber maxUsers, maxDesktopDevices, maxMobileDevices, anti-clock-rollback, online lease, and active sessions API', () => {
+    const machineId = getMachineId();
+    const freshDb = createDatabase(':memory:', { mode: 'clean' });
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sanad-quotas-'));
+    const tunnelFile = path.join(tmpDir, '.tunnel-url');
+    fs.writeFileSync(tunnelFile, 'https://demo-office.trycloudflare.com', 'utf8');
+    const router = createApiRouter(freshDb, { port: 3001, tunnelUrlFile: tunnelFile });
+
+    try {
+      // Activate key with: 2 users, 1 PC, 0 mobile, 3 offline days
+      const key = generateLicenseKey({
+        machineId,
+        plan: 'PRO',
+        days: 365,
+        maxUsers: 2,
+        maxDesktopDevices: 1,
+        maxMobileDevices: 0,
+        maxOfflineDays: 3,
+        onlineCheckUrl: 'https://vendor.example.com',
+        subscriberId: 'sub_test_1'
+      }).serialKey;
+      const actRes = router('POST', '/api/license/activate', { serialKey: key });
+      assert.equal(actRes.statusCode, 200);
+      assert.equal((actRes.data as { maxUsers: number }).maxUsers, 2);
+      assert.equal((actRes.data as { maxDesktopDevices: number }).maxDesktopDevices, 1);
+      assert.equal((actRes.data as { maxMobileDevices: number }).maxMobileDevices, 0);
+      assert.equal((actRes.data as { maxOfflineDays: number }).maxOfflineDays, 3);
+
+      // Complete setup creates 1 active admin user (owner1) and occupies 1 desktop session slot
+      const setupRes = router('POST', '/api/setup', {
+        officeName: 'مكتب الاختبار',
+        counselorName: 'المستشار أ',
+        adminUsername: 'owner1',
+        adminPassword: 'Password@1'
+      });
+      assert.equal(setupRes.statusCode, 200);
+      const ownerToken = (setupRes.data as { token: string }).token;
+
+      // Mobile login blocked when maxMobileDevices = 0
+      const mobileBlocked = router(
+        'POST',
+        '/api/auth/login',
+        { username: 'owner1', password: 'Password@1' },
+        { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15', deviceId: 'mob-1' }
+      );
+      assert.equal(mobileBlocked.statusCode, 403);
+
+      // Creating 2nd user allowed (2/2), 3rd active user blocked
+      const user2 = router(
+        'POST',
+        '/api/users',
+        {
+          username: 'emp2',
+          password: 'Password@2',
+          fullName: 'موظف ٢',
+          email: 'emp2@test.local',
+          role: 'lawyer',
+          isActive: true
+        },
+        { sessionToken: ownerToken }
+      );
+      assert.equal(user2.statusCode, 201);
+
+      const user3 = router(
+        'POST',
+        '/api/users',
+        {
+          username: 'emp3',
+          password: 'Password@3',
+          fullName: 'موظف ٣',
+          email: 'emp3@test.local',
+          role: 'lawyer',
+          isActive: true
+        },
+        { sessionToken: ownerToken }
+      );
+      assert.equal(user3.statusCode, 403);
+
+      // Access info & active sessions API
+      const accessRes = router('GET', '/api/system/access-info', {}, { sessionToken: ownerToken });
+      assert.equal(accessRes.statusCode, 200);
+      assert.equal((accessRes.data as { tunnelUrl: string }).tunnelUrl, 'https://demo-office.trycloudflare.com');
+      assert.equal((accessRes.data as { usage: { activeUsers: number } }).usage.activeUsers, 2);
+
+      // Second distinct PC blocked because maxDesktopDevices = 1 (setup session holds the 1 slot)
+      const secondPc = router(
+        'POST',
+        '/api/auth/login',
+        { username: 'emp2', password: 'Password@2' },
+        { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0', deviceId: 'pc-second' }
+      );
+      assert.equal(secondPc.statusCode, 403);
+
+      // Revoking the setup session via DELETE /api/sessions/:id frees the desktop slot
+      const initialSessions = router('GET', '/api/sessions', {}, { sessionToken: ownerToken });
+      assert.equal(initialSessions.statusCode, 200);
+      const initialItems = (initialSessions.data as { items: Array<{ id: string }> }).items;
+      assert.equal(initialItems.length, 1);
+      assert.equal(router('DELETE', `/api/sessions/${initialItems[0].id}`, {}, { sessionToken: ownerToken }).statusCode, 200);
+
+      // Now pc-1 can log in and take the 1 desktop slot
+      const samePc = router(
+        'POST',
+        '/api/auth/login',
+        { username: 'owner1', password: 'Password@1' },
+        { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0', deviceId: 'pc-1' }
+      );
+      assert.equal(samePc.statusCode, 200);
+      const pc1Token = (samePc.data as { token: string }).token;
+
+      // Different PC still blocked
+      const blockedAgain = router(
+        'POST',
+        '/api/auth/login',
+        { username: 'emp2', password: 'Password@2' },
+        { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0', deviceId: 'pc-second' }
+      );
+      assert.equal(blockedAgain.statusCode, 403);
+
+      // Re-login with SAME deviceId succeeds immediately (reuses slot, no double counting)
+      const samePcAgain = router(
+        'POST',
+        '/api/auth/login',
+        { username: 'owner1', password: 'Password@1' },
+        { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0', deviceId: 'pc-1' }
+      );
+      assert.equal(samePcAgain.statusCode, 200);
+      const activeToken = (samePcAgain.data as { token: string }).token;
+      assert.ok(activeToken);
+      assert.ok(pc1Token);
+
+      const tok = activeToken;
+
+      // Expired lease triggers offline_grace_exceeded
+      const pastIso = new Date(Date.now() - 2 * 86400000).toISOString();
+      const expiredLease = signLeaseToken({
+        m: machineId,
+        s: 'active',
+        e: '2028-12-31',
+        p: 'PRO',
+        v: pastIso,
+        u: new Date(Date.now() - 86400000).toISOString(),
+        od: 1
+      });
+      freshDb
+        .prepare("INSERT INTO system_meta (key, value) VALUES ('license_lease_token', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(expiredLease);
+      const offlineStatus = router('GET', '/api/license/status');
+      assert.equal((offlineStatus.data as { valid: boolean; reason: string }).valid, false);
+      assert.equal((offlineStatus.data as { reason: string }).reason, 'offline_grace_exceeded');
+      assert.equal(router('GET', '/api/cases', {}, { sessionToken: tok }).statusCode, 402);
+
+      // Suspended lease triggers revoked_remote
+      const suspendedLease = signLeaseToken({
+        m: machineId,
+        s: 'suspended',
+        e: '2028-12-31',
+        p: 'PRO',
+        v: new Date().toISOString(),
+        u: new Date(Date.now() + 86400000).toISOString(),
+        od: 3
+      });
+      freshDb
+        .prepare("UPDATE system_meta SET value = ? WHERE key = 'license_lease_token'")
+        .run(suspendedLease);
+      const revokedStatus = router('GET', '/api/license/status');
+      assert.equal((revokedStatus.data as { valid: boolean; reason: string }).valid, false);
+      assert.equal((revokedStatus.data as { reason: string }).reason, 'revoked_remote');
+
+      // Anti-clock-rollback triggers clock_tampered
+      const validLease = signLeaseToken({
+        m: machineId,
+        s: 'active',
+        e: '2028-12-31',
+        p: 'PRO',
+        v: new Date().toISOString(),
+        u: new Date(Date.now() + 86400000).toISOString(),
+        od: 3
+      });
+      freshDb
+        .prepare("UPDATE system_meta SET value = ? WHERE key = 'license_lease_token'")
+        .run(validLease);
+      const futureHwm = signClockHwm(machineId, Date.now() + 2 * 86400000);
+      freshDb
+        .prepare("INSERT INTO system_meta (key, value) VALUES ('license_clock_hwm', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(futureHwm);
+      const tamperedStatus = router('GET', '/api/license/status');
+      assert.equal((tamperedStatus.data as { valid: boolean; reason: string }).valid, false);
+      assert.equal((tamperedStatus.data as { reason: string }).reason, 'clock_tampered');
+    } finally {
+      freshDb.close();
+      try {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      } catch {
+        // ignore transient Windows lock
+      }
     }
   });
 });

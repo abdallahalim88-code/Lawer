@@ -22,7 +22,10 @@ const REASON_MESSAGES: Record<LicenseReason, string> = {
   unlicensed: 'لم يتم تفعيل هذا الجهاز بعد — يرجى إدخال مفتاح الترخيص (Serial Key)',
   expired: 'انتهت صلاحية ترخيص النظام — يرجى إدخال مفتاح تجديد ساري',
   machine_mismatch: 'مفتاح الترخيص المسجل لا يطابق كود هذا الجهاز',
-  invalid: 'التوقيع الرقمي لمفتاح الترخيص غير صالح أو تالف'
+  invalid: 'التوقيع الرقمي لمفتاح الترخيص غير صالح أو تالف',
+  clock_tampered: 'تم رصد تلاعب أو إرجاع لتاريخ وساعة الجهاز — يرجى ضبط الوقت الصحيح أو الاتصال بالإنترنت للتحقق',
+  offline_grace_exceeded: 'تم إيقاف النظام مؤقتاً لتجاوز المدة المسموح بها بدون إنترنت — يرجى توصيل الإنترنت للتحقق من الاشتراك',
+  revoked_remote: 'تم إيقاف هذا الاشتراك مؤقتاً من لوحة المطور — يرجى التواصل مع الدعم الفني'
 };
 
 export default function ActivationPage({
@@ -33,6 +36,8 @@ export default function ActivationPage({
   const [serialKey, setSerialKey] = useState('');
   const [copied, setCopied] = useState(false);
   const [activating, setActivating] = useState(false);
+  const [checkingOnline, setCheckingOnline] = useState(false);
+  const [onlineMessage, setOnlineMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [showMaintLogin, setShowMaintLogin] = useState(false);
@@ -48,6 +53,27 @@ export default function ActivationPage({
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
+    }
+  }
+
+  async function handleCheckOnline() {
+    setCheckingOnline(true);
+    setError(null);
+    setOnlineMessage(null);
+    try {
+      const res = await api.license.checkOnline();
+      if (res.license?.valid) {
+        onActivated(res.license);
+      } else {
+        setOnlineMessage(res.message || 'لم يتم تفعيل الاشتراك بعد.');
+        if (res.license) {
+          onActivated(res.license);
+        }
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر الاتصال بخادم التحقق حالياً');
+    } finally {
+      setCheckingOnline(false);
     }
   }
 
@@ -124,6 +150,30 @@ export default function ActivationPage({
             </button>
           </div>
         </div>
+
+        {(licenseStatus.onlineCheckUrl ||
+          licenseStatus.reason === 'offline_grace_exceeded' ||
+          licenseStatus.reason === 'revoked_remote' ||
+          licenseStatus.reason === 'clock_tampered') && (
+          <div style={{ marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-accent"
+              disabled={checkingOnline}
+              onClick={handleCheckOnline}
+              style={{ width: '100%' }}
+            >
+              {checkingOnline
+                ? 'جارٍ التحقق من الاشتراك عبر الإنترنت...'
+                : 'إعادة التحقق من الاشتراك عبر الإنترنت الآن'}
+            </button>
+            {onlineMessage && (
+              <div className="alert alert-warning" style={{ marginBottom: 0 }}>
+                <span>{onlineMessage}</span>
+              </div>
+            )}
+          </div>
+        )}
 
         <form className="login-form" onSubmit={handleActivate}>
           {error && (

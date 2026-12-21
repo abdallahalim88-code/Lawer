@@ -11,6 +11,7 @@ import {
 } from '@shared/types';
 import { validateTaskInput, type TaskInput } from '@shared/validation';
 import { api, ApiError } from '../services/api';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
 import { useToast } from '../components/ToastProvider';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import {
@@ -35,6 +36,12 @@ function emptyTaskForm(defaultAssignee = ''): TaskInput {
 }
 
 export function TasksPage({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const { can } = useCurrentUser();
+  const canAdd = can('canAdd');
+  const canEdit = can('canEdit');
+  const canDelete = can('canDelete');
+  const canSearch = can('canSearch');
+
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [cases, setCases] = useState<LegalCase[]>([]);
   const [users, setUsers] = useState<DemoUser[]>([]);
@@ -183,13 +190,16 @@ export function TasksPage({ onNavigate }: { onNavigate: (path: string) => void }
         title="المهام والتذكيرات"
         subtitle="إدارة مهام فريق المكتب ومتابعة المواعيد المتأخرة والمرتبطة بالقضايا."
         actions={
-          <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-            <Plus size={16} /> مهمة جديدة
-          </button>
+          canAdd ? (
+            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+              <Plus size={16} /> مهمة جديدة
+            </button>
+          ) : null
         }
       />
 
-      <div className="filters-bar">
+      {canSearch && (
+        <div className="filters-bar">
         <div className="filter-control" style={{ minWidth: 210 }}>
           <label htmlFor="tasks-search">بحث في المهام</label>
           <input
@@ -231,6 +241,7 @@ export function TasksPage({ onNavigate }: { onNavigate: (path: string) => void }
           </select>
         </div>
       </div>
+      )}
 
       <div className="card">
         {loading ? (
@@ -241,9 +252,11 @@ export function TasksPage({ onNavigate }: { onNavigate: (path: string) => void }
             title="لا توجد مهام مطابقة"
             description="أضف مهمة جديدة أو بدّل معايير التصفية."
             action={
-              <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-                <Plus size={16} /> إضافة مهمة
-              </button>
+              canAdd ? (
+                <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+                  <Plus size={16} /> إضافة مهمة
+                </button>
+              ) : undefined
             }
           />
         ) : (
@@ -268,7 +281,8 @@ export function TasksPage({ onNavigate }: { onNavigate: (path: string) => void }
                       <button
                         type="button"
                         className="btn-icon"
-                        style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}
+                        style={{ border: 'none', background: 'transparent', cursor: canEdit ? 'pointer' : 'not-allowed', opacity: canEdit ? 1 : 0.45 }}
+                        disabled={!canEdit}
                         onClick={() => toggleComplete(t)}
                         aria-label={t.status === 'done' ? `إعادة فتح ${t.title}` : `إنجاز ${t.title}`}
                       >
@@ -310,22 +324,26 @@ export function TasksPage({ onNavigate }: { onNavigate: (path: string) => void }
                     </td>
                     <td>
                       <div className="table-actions">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm btn-icon"
-                          aria-label={`تعديل ${t.title}`}
-                          onClick={() => openEditModal(t)}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm btn-icon"
-                          aria-label={`حذف ${t.title}`}
-                          onClick={() => setDeletingTask(t)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            aria-label={`تعديل ${t.title}`}
+                            onClick={() => openEditModal(t)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm btn-icon"
+                            aria-label={`حذف ${t.title}`}
+                            onClick={() => setDeletingTask(t)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

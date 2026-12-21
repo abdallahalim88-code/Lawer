@@ -10,7 +10,9 @@ import {
   type LegalCase
 } from '@shared/types';
 import { validateAdminWorkInput, type AdminWorkInput } from '@shared/validation';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
 import { api, ApiError } from '../services/api';
+import { useLookupTerms } from '../contexts/LookupTermsContext';
 import { useToast } from '../components/ToastProvider';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import { EmptyState, FormField, PageHeader } from '../components/UiPrimitives';
@@ -57,6 +59,12 @@ export function AdminWorksPage({ onNavigate }: { onNavigate: (path: string) => v
   const [deleting, setDeleting] = useState(false);
 
   const { showToast } = useToast();
+  const { can } = useCurrentUser();
+  const canAdd = can('canAdd');
+  const canEdit = can('canEdit');
+  const canDelete = can('canDelete');
+  const canSearch = can('canSearch');
+  const { terms } = useLookupTerms();
 
   const loadRefs = useCallback(async () => {
     try {
@@ -213,17 +221,22 @@ export function AdminWorksPage({ onNavigate }: { onNavigate: (path: string) => v
         subtitle="متابعة الإعلانات، مأموريات المحاكم، الشهر العقاري، السجل التجاري، وأماكن حفظ ملفاتها."
         actions={
           <>
-            <button type="button" className="btn btn-secondary" onClick={() => onNavigate('/search?tab=admin-works')}>
-              <Search size={16} /> بحث أعمال إدارية
-            </button>
-            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-              <Plus size={16} /> عمل إداري جديد
-            </button>
+            {canSearch && (
+              <button type="button" className="btn btn-secondary" onClick={() => onNavigate('/search?tab=admin-works')}>
+                <Search size={16} /> بحث أعمال إدارية
+              </button>
+            )}
+            {canAdd && (
+              <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+                <Plus size={16} /> عمل إداري جديد
+              </button>
+            )}
           </>
         }
       />
 
-      <div className="filters-bar">
+      {canSearch && (
+        <div className="filters-bar">
         <div className="filter-control" style={{ minWidth: 210 }}>
           <label htmlFor="works-search">بحث في الأعمال الإدارية</label>
           <input
@@ -240,7 +253,7 @@ export function AdminWorksPage({ onNavigate }: { onNavigate: (path: string) => v
           <label htmlFor="works-type">النوع</label>
           <select id="works-type" className="select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
             <option value="all">كل الأنواع</option>
-            {ADMIN_WORK_TYPES.map((t) => (
+            {terms.adminWorkTypes.map((t) => (
               <option key={t} value={t}>{t}</option>
             ))}
           </select>
@@ -268,6 +281,7 @@ export function AdminWorksPage({ onNavigate }: { onNavigate: (path: string) => v
           />
         </div>
       </div>
+      )}
 
       <div className="card">
         {loading ? (
@@ -278,9 +292,11 @@ export function AdminWorksPage({ onNavigate }: { onNavigate: (path: string) => v
             title="لا توجد أعمال إدارية مطابقة"
             description="أضف عملاً إداريًا جديدًا أو بدّل معايير التصفية."
             action={
-              <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-                <Plus size={16} /> إضافة عمل إداري
-              </button>
+              canAdd ? (
+                <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+                  <Plus size={16} /> إضافة عمل إداري
+                </button>
+              ) : undefined
             }
           />
         ) : (
@@ -334,31 +350,37 @@ export function AdminWorksPage({ onNavigate }: { onNavigate: (path: string) => v
                     </td>
                     <td>
                       <div className="table-actions">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm btn-icon"
-                          title={w.status === 'completed' ? 'إعادة الفتح' : 'تعليم كمنجز'}
-                          aria-label={`إنجاز ${w.workNumber}`}
-                          onClick={() => handleToggleCompleted(w)}
-                        >
-                          <CheckCircle2 size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm btn-icon"
-                          aria-label={`تعديل ${w.workNumber}`}
-                          onClick={() => openEditModal(w)}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm btn-icon"
-                          aria-label={`حذف ${w.workNumber}`}
-                          onClick={() => setDeletingWork(w)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            title={w.status === 'completed' ? 'إعادة الفتح' : 'تعليم كمنجز'}
+                            aria-label={`إنجاز ${w.workNumber}`}
+                            onClick={() => handleToggleCompleted(w)}
+                          >
+                            <CheckCircle2 size={15} />
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            aria-label={`تعديل ${w.workNumber}`}
+                            onClick={() => openEditModal(w)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm btn-icon"
+                            aria-label={`حذف ${w.workNumber}`}
+                            onClick={() => setDeletingWork(w)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -410,7 +432,10 @@ export function AdminWorksPage({ onNavigate }: { onNavigate: (path: string) => v
               value={form.workType}
               onChange={(e) => setForm({ ...form, workType: e.target.value })}
             >
-              {ADMIN_WORK_TYPES.map((t) => (
+              {form.workType && !terms.adminWorkTypes.includes(form.workType) && (
+                <option value={form.workType}>{form.workType}</option>
+              )}
+              {terms.adminWorkTypes.map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
             </select>

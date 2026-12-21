@@ -17,12 +17,34 @@
   --color-bg: #f6f5f0;
   --color-surface: #ffffff;
   --color-surface-subtle: #faf9f6;
+  --color-topbar-bg: #ffffff;
   --color-border: #e1dfd6;
   --color-border-strong: #c9c5b8;
 
   --color-ink-primary: #17212f;
   --color-ink-secondary: #495769;
   --color-ink-muted: #6c7989;
+
+  /* Switchboard & themeable surfaces */
+  --sb-bg-start: #f1eee6;
+  --sb-bg-end: #e5dfd1;
+  --sb-border: #cbc3b2;
+  --sb-stripe: rgba(130, 118, 95, 0.035);
+  --sb-banner-start: #193456;
+  --sb-banner-end: #0b192c;
+  --sb-banner-border: #8f6b32;
+  --sb-banner-fg: #f8f5ec;
+  --sb-btn-start: #f8f6f0;
+  --sb-btn-end: #e3dfd4;
+  --sb-btn-hover-start: #ffffff;
+  --sb-btn-hover-end: #ebe5d6;
+  --sb-btn-border: #b8b1a0;
+  --sb-btn-primary-fg: #11243d;
+  --sb-btn-icon-fg: #8f6b32;
+  --sb-search-fg: #1648b8;
+  --sb-search-sub-fg: #365285;
+  --sb-pill-bg: rgba(255, 255, 255, 0.78);
+  --sb-pill-border: #cfc7b4;
 
   --color-success-fg: #146342;
   --color-success-bg: #e7f6ee;
@@ -48,6 +70,241 @@
   --shadow-lg: 0 16px 36px rgba(11, 25, 44, 0.14);
 
   --sidebar-width: 268px;
+}
+
+/* Theme 2: Judicial Emerald & Gold */
+:root[data-theme="emerald-court"] {
+  --color-navy-950: #062118;
+  --color-navy-900: #0f3b2e;
+  --color-navy-800: #165240;
+  --color-navy-700: #1f6b54;
+  --color-navy-100: #d8ece4;
+  --color-navy-50: #edf6f2;
+
+  --color-gold-600: #9f7929;
+  --color-gold-500: #c49a3c;
+  --color-gold-100: #f7f1e0;
+  --color-gold-200: #e5d29c;
+
+  --color-bg: #eaf3ee;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f4faf7;
+  --color-topbar-bg: #f9fcfa;
+  --color-border: #c9ddd3;
+  --color-border-strong: #a7c4b5;
+
+  --sb-bg-start: #e3f1ea;
+  --sb-bg-end: #cfe4d9;
+  --sb-border: #9ec0ae;
+  --sb-stripe: rgba(15, 59, 46, 0.045);
+  --sb-banner-start: #165240;
+  --sb-banner-end: #08241c;
+  --sb-banner-border: #c49a3c;
+  --sb-banner-fg: #fdf7e6;
+  --sb-btn-start: #f5fbf8;
+  --sb-btn-end: #d8ebe1;
+  --sb-btn-hover-start: #ffffff;
+  --sb-btn-hover-end: #e2f2ea;
+  --sb-btn-border: #95baa7;
+  --sb-btn-primary-fg: #0f3b2e;
+  --sb-btn-icon-fg: #9f7929;
+  --sb-search-fg: #0f5f46;
+  --sb-search-sub-fg: #2b6e58;
+  --sb-pill-bg: rgba(255, 255, 255, 0.85);
+  --sb-pill-border: #a7c4b5;
+}
+
+/* Theme 3: Royal Burgundy & Copper */
+:root[data-theme="burgundy-royal"] {
+  --color-navy-950: #290913;
+  --color-navy-900: #4a1424;
+  --color-navy-800: #661d32;
+  --color-navy-700: #872843;
+  --color-navy-100: #f3dfe6;
+  --color-navy-50: #faf0f3;
+
+  --color-gold-600: #9b6c2c;
+  --color-gold-500: #c59246;
+  --color-gold-100: #f8f0e2;
+  --color-gold-200: #ead4b3;
+
+  --color-bg: #f6ecef;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #fcf6f8;
+  --color-topbar-bg: #fffafb;
+  --color-border: #e2cdd3;
+  --color-border-strong: #c8a8b2;
+
+  --sb-bg-start: #f4e6ea;
+  --sb-bg-end: #e8d2d9;
+  --sb-border: #caa6b1;
+  --sb-stripe: rgba(74, 20, 36, 0.045);
+  --sb-banner-start: #661d32;
+  --sb-banner-end: #2c0b16;
+  --sb-banner-border: #c59246;
+  --sb-banner-fg: #fdf5e7;
+  --sb-btn-start: #fcf7f8;
+  --sb-btn-end: #ecdce1;
+  --sb-btn-hover-start: #ffffff;
+  --sb-btn-hover-end: #f4e6ea;
+  --sb-btn-border: #c5a4af;
+  --sb-btn-primary-fg: #4a1424;
+  --sb-btn-icon-fg: #9b6c2c;
+  --sb-search-fg: #7a213b;
+  --sb-search-sub-fg: #8c485c;
+  --sb-pill-bg: rgba(255, 255, 255, 0.84);
+  --sb-pill-border: #ccaab5;
+}
+
+/* Theme 4: Diplomatic Slate & Blue */
+:root[data-theme="slate-modern"] {
+  --color-navy-950: #0b1324;
+  --color-navy-900: #1e293b;
+  --color-navy-800: #1d4ed8;
+  --color-navy-700: #2563eb;
+  --color-navy-100: #dbeafe;
+  --color-navy-50: #eff6ff;
+
+  --color-gold-600: #1d4ed8;
+  --color-gold-500: #2563eb;
+  --color-gold-100: #eff6ff;
+  --color-gold-200: #93c5fd;
+
+  --color-bg: #eaf0f7;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f4f8fc;
+  --color-topbar-bg: #f8fbff;
+  --color-border: #cbd8e8;
+  --color-border-strong: #a8bed8;
+
+  --sb-bg-start: #e6eef8;
+  --sb-bg-end: #d4e2f3;
+  --sb-border: #9fb8d8;
+  --sb-stripe: rgba(37, 99, 235, 0.045);
+  --sb-banner-start: #1d4ed8;
+  --sb-banner-end: #0f172a;
+  --sb-banner-border: #60a5fa;
+  --sb-banner-fg: #f8fafc;
+  --sb-btn-start: #f8fbff;
+  --sb-btn-end: #dde8f7;
+  --sb-btn-hover-start: #ffffff;
+  --sb-btn-hover-end: #e6f0fd;
+  --sb-btn-border: #9db7d8;
+  --sb-btn-primary-fg: #1e3a8a;
+  --sb-btn-icon-fg: #2563eb;
+  --sb-search-fg: #1d4ed8;
+  --sb-search-sub-fg: #3b5fa8;
+  --sb-pill-bg: rgba(255, 255, 255, 0.88);
+  --sb-pill-border: #a8bed8;
+}
+
+/* Theme 5: Obsidian Luxury Dark Mode */
+:root[data-theme="obsidian-dark"] {
+  color-scheme: dark;
+  --color-navy-950: #050a14;
+  --color-navy-900: #0e192c;
+  --color-navy-800: #1b2d4a;
+  --color-navy-700: #7cb0f0;
+  --color-navy-100: #1b2a44;
+  --color-navy-50: #152238;
+
+  --color-gold-600: #e7be68;
+  --color-gold-500: #d4a84f;
+  --color-gold-100: #2b2416;
+  --color-gold-200: #594722;
+
+  --color-bg: #080f1d;
+  --color-surface: #121d31;
+  --color-surface-subtle: #182640;
+  --color-topbar-bg: #0f192b;
+  --color-border: #253654;
+  --color-border-strong: #374e75;
+
+  --color-ink-primary: #eef3fa;
+  --color-ink-secondary: #b7c5da;
+  --color-ink-muted: #8ea0bb;
+
+  --sb-bg-start: #111d33;
+  --sb-bg-end: #0a1222;
+  --sb-border: #2b3f63;
+  --sb-stripe: rgba(212, 168, 79, 0.045);
+  --sb-banner-start: #1d3254;
+  --sb-banner-end: #0b1629;
+  --sb-banner-border: #d4a84f;
+  --sb-banner-fg: #f8e9c4;
+  --sb-btn-start: #1c2c48;
+  --sb-btn-end: #132036;
+  --sb-btn-hover-start: #24385c;
+  --sb-btn-hover-end: #192a46;
+  --sb-btn-border: #385078;
+  --sb-btn-primary-fg: #f3f6fb;
+  --sb-btn-icon-fg: #e2b862;
+  --sb-search-fg: #93c5fd;
+  --sb-search-sub-fg: #b4c8e8;
+  --sb-pill-bg: rgba(19, 32, 54, 0.9);
+  --sb-pill-border: #334a70;
+
+  --color-success-fg: #6ee7b7;
+  --color-success-bg: #0f2c24;
+  --color-success-border: #1e5b49;
+
+  --color-warning-fg: #fcd34d;
+  --color-warning-bg: #2f2410;
+  --color-warning-border: #694c19;
+
+  --color-danger-fg: #fca5a5;
+  --color-danger-bg: #31161b;
+  --color-danger-border: #6a2831;
+
+  --color-neutral-fg: #cbd5e1;
+  --color-neutral-bg: #1c283d;
+  --color-neutral-border: #2e405e;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.38);
+  --shadow-lg: 0 16px 36px rgba(0, 0, 0, 0.52);
+}
+
+/* Theme 6: Warm Ivory & Bronze */
+:root[data-theme="sand-ivory"] {
+  --color-navy-950: #23160d;
+  --color-navy-900: #442d1e;
+  --color-navy-800: #5c3e29;
+  --color-navy-700: #7c5234;
+  --color-navy-100: #efe2cf;
+  --color-navy-50: #f9f2e7;
+
+  --color-gold-600: #9f6a28;
+  --color-gold-500: #b87c33;
+  --color-gold-100: #f7ebda;
+  --color-gold-200: #e2c394;
+
+  --color-bg: #f6efe3;
+  --color-surface: #fffdf9;
+  --color-surface-subtle: #fbf5ea;
+  --color-topbar-bg: #fffcf5;
+  --color-border: #e0d1b8;
+  --color-border-strong: #c8b28f;
+
+  --sb-bg-start: #f5ebda;
+  --sb-bg-end: #e9d9be;
+  --sb-border: #cbb38b;
+  --sb-stripe: rgba(124, 82, 52, 0.045);
+  --sb-banner-start: #5c3e29;
+  --sb-banner-end: #2a1a10;
+  --sb-banner-border: #c59246;
+  --sb-banner-fg: #fdf5e6;
+  --sb-btn-start: #fffcf6;
+  --sb-btn-end: #efe2cc;
+  --sb-btn-hover-start: #ffffff;
+  --sb-btn-hover-end: #f6ecda;
+  --sb-btn-border: #c9b089;
+  --sb-btn-primary-fg: #3c2618;
+  --sb-btn-icon-fg: #a16826;
+  --sb-search-fg: #6b4322;
+  --sb-search-sub-fg: #875e3c;
+  --sb-pill-bg: rgba(255, 253, 249, 0.85);
+  --sb-pill-border: #cbb38b;
 }
 
 *,

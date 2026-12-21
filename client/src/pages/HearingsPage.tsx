@@ -3,6 +3,7 @@ import { CalendarClock, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Hearing, LegalCase } from '@shared/types';
 import { validateHearingInput, type HearingInput } from '@shared/validation';
 import { api, ApiError } from '../services/api';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
 import { useToast } from '../components/ToastProvider';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import { EmptyState, FormField, PageHeader } from '../components/UiPrimitives';
@@ -20,6 +21,12 @@ function emptyHearingForm(defaultCaseId = '', defaultCourt = ''): HearingInput {
 }
 
 export function HearingsPage({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const { can } = useCurrentUser();
+  const canAdd = can('canAdd');
+  const canEdit = can('canEdit');
+  const canDelete = can('canDelete');
+  const canSearch = can('canSearch');
+
   const [hearings, setHearings] = useState<Hearing[]>([]);
   const [cases, setCases] = useState<LegalCase[]>([]);
   const [loading, setLoading] = useState(true);
@@ -143,49 +150,53 @@ export function HearingsPage({ onNavigate }: { onNavigate: (path: string) => voi
         title="سجل الجلسات والمواعيد"
         subtitle="متابعة الجلسات القضائية ونتائجها وتواريخ الجلسات القادمة."
         actions={
-          <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-            <Plus size={16} /> تسجيل جلسة
-          </button>
+          canAdd ? (
+            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+              <Plus size={16} /> تسجيل جلسة
+            </button>
+          ) : null
         }
       />
 
-      <div className="filters-bar">
-        <div className="filter-control" style={{ minWidth: 210 }}>
-          <label htmlFor="hearings-search">بحث في الجلسات</label>
-          <input
-            id="hearings-search"
-            type="search"
-            className="input"
-            placeholder="القضية، المحكمة، النتيجة..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+      {canSearch && (
+        <div className="filters-bar">
+          <div className="filter-control" style={{ minWidth: 210 }}>
+            <label htmlFor="hearings-search">بحث في الجلسات</label>
+            <input
+              id="hearings-search"
+              type="search"
+              className="input"
+              placeholder="القضية، المحكمة، النتيجة..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
 
-        <div className="filter-control">
-          <label htmlFor="hearings-time">الفترة</label>
-          <select
-            id="hearings-time"
-            className="select"
-            value={timeFilter}
-            onChange={(e) => setTimeFilter(e.target.value as 'all' | 'upcoming' | 'past')}
-          >
-            <option value="all">كل الجلسات</option>
-            <option value="upcoming">الجلسات القادمة</option>
-            <option value="past">الجلسات السابقة</option>
-          </select>
-        </div>
+          <div className="filter-control">
+            <label htmlFor="hearings-time">الفترة</label>
+            <select
+              id="hearings-time"
+              className="select"
+              value={timeFilter}
+              onChange={(e) => setTimeFilter(e.target.value as 'all' | 'upcoming' | 'past')}
+            >
+              <option value="all">كل الجلسات</option>
+              <option value="upcoming">الجلسات القادمة</option>
+              <option value="past">الجلسات السابقة</option>
+            </select>
+          </div>
 
-        <div className="filter-control">
-          <label htmlFor="hearings-case">القضية</label>
-          <select id="hearings-case" className="select" value={caseFilter} onChange={(e) => setCaseFilter(e.target.value)}>
-            <option value="all">جميع القضايا</option>
-            {cases.map((c) => (
-              <option key={c.id} value={c.id}>{c.caseNumber} — {c.title}</option>
-            ))}
-          </select>
+          <div className="filter-control">
+            <label htmlFor="hearings-case">القضية</label>
+            <select id="hearings-case" className="select" value={caseFilter} onChange={(e) => setCaseFilter(e.target.value)}>
+              <option value="all">جميع القضايا</option>
+              {cases.map((c) => (
+                <option key={c.id} value={c.id}>{c.caseNumber} — {c.title}</option>
+              ))}
+            </select>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="card">
         {loading ? (
@@ -196,9 +207,11 @@ export function HearingsPage({ onNavigate }: { onNavigate: (path: string) => voi
             title="لا توجد جلسات مسجلة"
             description="أضف جلسة جديدة أو غيّر مرشحات البحث."
             action={
-              <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-                <Plus size={16} /> إضافة جلسة
-              </button>
+              canAdd ? (
+                <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+                  <Plus size={16} /> إضافة جلسة
+                </button>
+              ) : undefined
             }
           />
         ) : (
@@ -230,22 +243,26 @@ export function HearingsPage({ onNavigate }: { onNavigate: (path: string) => voi
                     <td>{h.nextSessionDate ? formatDateAr(h.nextSessionDate) : '—'}</td>
                     <td>
                       <div className="table-actions">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm btn-icon"
-                          aria-label={`تعديل جلسة ${h.caseNumber}`}
-                          onClick={() => openEditModal(h)}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm btn-icon"
-                          aria-label={`حذف جلسة ${h.caseNumber}`}
-                          onClick={() => setDeletingHearing(h)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            aria-label={`تعديل جلسة ${h.caseNumber}`}
+                            onClick={() => openEditModal(h)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm btn-icon"
+                            aria-label={`حذف جلسة ${h.caseNumber}`}
+                            onClick={() => setDeletingHearing(h)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

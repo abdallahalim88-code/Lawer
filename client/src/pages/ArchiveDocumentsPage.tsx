@@ -9,6 +9,8 @@ import {
 } from '@shared/types';
 import { validateDocumentInput, type DocumentInput } from '@shared/validation';
 import { api, ApiError } from '../services/api';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
+import { useLookupTerms } from '../contexts/LookupTermsContext';
 import { useToast } from '../components/ToastProvider';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import { EmptyState, FormField, PageHeader } from '../components/UiPrimitives';
@@ -77,6 +79,13 @@ export function ArchiveDocumentsPage({
   const [deleting, setDeleting] = useState(false);
 
   const { showToast } = useToast();
+  const { can } = useCurrentUser();
+  const canAdd = can('canAdd');
+  const canEdit = can('canEdit');
+  const canDelete = can('canDelete');
+  const canSearch = can('canSearch');
+  const canDownload = can('canDownload');
+  const { terms } = useLookupTerms();
 
   useEffect(() => {
     setSearch(initialSearch);
@@ -247,13 +256,16 @@ export function ArchiveDocumentsPage({
         title="أرشيف المستندات الرقمي"
         subtitle="بحث وتصفية حسب القضية والعميل والتصنيف وتاريخ الإضافة، مع تسجيل المستندات وربطها بالأرشيف."
         actions={
-          <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-            <UploadCloud size={16} /> إضافة مستند للأرشيف
-          </button>
+          canAdd ? (
+            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+              <UploadCloud size={16} /> إضافة مستند للأرشيف
+            </button>
+          ) : null
         }
       />
 
-      <div className="filters-bar">
+      {canSearch && (
+        <div className="filters-bar">
         <div className="filter-control" style={{ minWidth: 210 }}>
           <label htmlFor="doc-search">بحث في المستندات</label>
           <input
@@ -290,7 +302,7 @@ export function ArchiveDocumentsPage({
           <label htmlFor="doc-category">نوع المستند</label>
           <select id="doc-category" className="select" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
             <option value="all">كل التصنيفات</option>
-            {DOC_CATEGORIES.map((cat) => (
+            {terms.docCategories.map((cat) => (
               <option key={cat} value={cat}>{cat}</option>
             ))}
           </select>
@@ -310,6 +322,7 @@ export function ArchiveDocumentsPage({
           إعادة تعيين
         </button>
       </div>
+      )}
 
       <div className="card">
         {loading ? (
@@ -320,9 +333,11 @@ export function ArchiveDocumentsPage({
             title="لا توجد مستندات مطابقة"
             description="جرّب توسيع معايير التصفية أو قم برفع مستند تجريبي جديد."
             action={
-              <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-                <Plus size={16} /> إضافة مستند تجريبي
-              </button>
+              canAdd ? (
+                <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+                  <Plus size={16} /> إضافة مستند تجريبي
+                </button>
+              ) : undefined
             }
           />
         ) : (
@@ -344,9 +359,13 @@ export function ArchiveDocumentsPage({
                 {documents.map((doc) => (
                   <tr key={doc.id}>
                     <td>
-                      <button type="button" className="link-btn" onClick={() => setViewingDoc(doc)}>
-                        {doc.title}
-                      </button>
+                      {canDownload ? (
+                        <button type="button" className="link-btn" onClick={() => setViewingDoc(doc)}>
+                          {doc.title}
+                        </button>
+                      ) : (
+                        <span>{doc.title}</span>
+                      )}
                     </td>
                     <td>
                       <div>{doc.fileName}</div>
@@ -394,33 +413,39 @@ export function ArchiveDocumentsPage({
                     <td>{formatDateAr(doc.addedAt)}</td>
                     <td>
                       <div className="table-actions">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm btn-icon"
-                          title="معاينة البطاقة"
-                          aria-label={`معاينة ${doc.title}`}
-                          onClick={() => setViewingDoc(doc)}
-                        >
-                          <Eye size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm btn-icon"
-                          title="تعديل"
-                          aria-label={`تعديل ${doc.title}`}
-                          onClick={() => openEditModal(doc)}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm btn-icon"
-                          title="حذف"
-                          aria-label={`حذف ${doc.title}`}
-                          onClick={() => setDeletingDoc(doc)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {canDownload && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            title="معاينة البطاقة"
+                            aria-label={`معاينة ${doc.title}`}
+                            onClick={() => setViewingDoc(doc)}
+                          >
+                            <Eye size={15} />
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            title="تعديل"
+                            aria-label={`تعديل ${doc.title}`}
+                            onClick={() => openEditModal(doc)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm btn-icon"
+                            title="حذف"
+                            aria-label={`حذف ${doc.title}`}
+                            onClick={() => setDeletingDoc(doc)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -522,7 +547,10 @@ export function ArchiveDocumentsPage({
               value={form.docCategory}
               onChange={(e) => setForm({ ...form, docCategory: e.target.value })}
             >
-              {DOC_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              {form.docCategory && !terms.docCategories.includes(form.docCategory) && (
+                <option value={form.docCategory}>{form.docCategory}</option>
+              )}
+              {terms.docCategories.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </FormField>
 
@@ -609,17 +637,19 @@ export function ArchiveDocumentsPage({
         onClose={() => setViewingDoc(null)}
         footer={
           viewingDoc && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                const d = viewingDoc;
-                setViewingDoc(null);
-                openEditModal(d);
-              }}
-            >
-              تعديل البيانات
-            </button>
+            canEdit ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const d = viewingDoc;
+                  setViewingDoc(null);
+                  openEditModal(d);
+                }}
+              >
+                تعديل البيانات
+              </button>
+            ) : null
           )
         }
       >

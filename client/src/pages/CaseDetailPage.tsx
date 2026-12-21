@@ -10,24 +10,30 @@ import {
   FolderArchive,
   Pencil,
   Plus,
+  Printer,
   Save
 } from 'lucide-react';
 import {
   CASE_STATUS_LABELS,
+  DEFAULT_OFFICE_BRANDING,
   DOC_CATEGORIES,
   TASK_PRIORITY_LABELS,
   TASK_STATUS_LABELS,
   type ArchiveHierarchy,
   type CaseDetailData,
   type CaseStatus,
+  type OfficeBranding,
   type TaskItem,
   type TaskPriority,
   type TaskStatus
 } from '@shared/types';
 import { evaluateAppealDeadline } from '@shared/validation';
 import { api } from '../services/api';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
+import { useLookupTerms } from '../contexts/LookupTermsContext';
 import { useToast } from '../components/ToastProvider';
 import { Modal } from '../components/Modal';
+import { PrintCaseReportModal, type CasePrintMode } from '../components/PrintCaseReportModal';
 import {
   CaseStatusBadge,
   EmptyState,
@@ -42,15 +48,19 @@ type DetailTab = 'timeline' | 'hearings' | 'tasks' | 'documents';
 
 export function CaseDetailPage({
   caseId,
+  branding = DEFAULT_OFFICE_BRANDING,
   onNavigate
 }: {
   caseId: string;
+  branding?: OfficeBranding;
   onNavigate: (path: string) => void;
 }) {
   const [detail, setDetail] = useState<CaseDetailData | null>(null);
   const [hierarchy, setHierarchy] = useState<ArchiveHierarchy | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<DetailTab>('timeline');
+  const [printOpen, setPrintOpen] = useState(false);
+  const [printMode, setPrintMode] = useState<CasePrintMode>('summary');
 
   // Timeline form
   const [tlTitle, setTlTitle] = useState('');
@@ -82,6 +92,12 @@ export function CaseDetailPage({
   const [savingArchiveLoc, setSavingArchiveLoc] = useState(false);
 
   const { showToast } = useToast();
+  const { can } = useCurrentUser();
+  const canAdd = can('canAdd');
+  const canEdit = can('canEdit');
+  const canPrint = can('canPrint');
+  const canDownload = can('canDownload');
+  const { terms } = useLookupTerms();
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
@@ -318,11 +334,36 @@ export function CaseDetailPage({
             <button type="button" className="btn btn-secondary" onClick={() => onNavigate('/cases')}>
               <ArrowRight size={16} /> كل القضايا
             </button>
+            {canPrint && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setPrintMode('summary');
+                    setPrintOpen(true);
+                  }}
+                >
+                  <FileText size={16} /> طباعة ملخص القضية
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setPrintMode('full');
+                    setPrintOpen(true);
+                  }}
+                >
+                  <Printer size={16} /> طباعة القضية
+                </button>
+              </>
+            )}
             <select
               aria-label="تغيير حالة القضية"
               className="select"
               style={{ width: 'auto' }}
               value={legalCase.status}
+              disabled={!canEdit}
               onChange={(e) => handleStatusChange(e.target.value as CaseStatus)}
             >
               <option value="open">{CASE_STATUS_LABELS.open}</option>
@@ -395,6 +436,7 @@ export function CaseDetailPage({
                     className="input"
                     style={{ width: 95, fontWeight: 800 }}
                     value={paperFileInput}
+                    readOnly={!canEdit}
                     onChange={(e) => setPaperFileInput(e.target.value)}
                     placeholder="فايل #"
                   />
@@ -404,17 +446,20 @@ export function CaseDetailPage({
                     className="input"
                     style={{ flex: 1, minWidth: 160 }}
                     value={physicalArchiveInput}
+                    readOnly={!canEdit}
                     onChange={(e) => setPhysicalArchiveInput(e.target.value)}
                     placeholder="مثال: خزانة أ / رف 1 / درج 2"
                   />
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={savingArchiveLoc}
-                    onClick={handleSavePhysicalArchive}
-                  >
-                    <Save size={14} /> {savingArchiveLoc ? 'حفظ...' : 'حفظ'}
-                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={savingArchiveLoc}
+                      onClick={handleSavePhysicalArchive}
+                    >
+                      <Save size={14} /> {savingArchiveLoc ? 'حفظ...' : 'حفظ'}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -431,23 +476,27 @@ export function CaseDetailPage({
                       : ''}
                   </span>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => onNavigate(`/archive?caseId=${legalCase.id}`)}
-                    >
-                      فتح الأرشيف الإلكتروني
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-accent btn-sm"
-                      onClick={() => {
-                        setActiveTab('documents');
-                        setDocOpen(true);
-                      }}
-                    >
-                      <Plus size={14} /> مستند
-                    </button>
+                    {canDownload && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => onNavigate(`/archive?caseId=${legalCase.id}`)}
+                      >
+                        فتح الأرشيف الإلكتروني
+                      </button>
+                    )}
+                    {canAdd && (
+                      <button
+                        type="button"
+                        className="btn btn-accent btn-sm"
+                        onClick={() => {
+                          setActiveTab('documents');
+                          setDocOpen(true);
+                        }}
+                      >
+                        <Plus size={14} /> مستند
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -506,34 +555,36 @@ export function CaseDetailPage({
       {/* Tab Content */}
       {activeTab === 'timeline' && (
         <div className="card card-body">
-          <form onSubmit={handleAddTimeline} style={{ marginBottom: 20, paddingBottom: 18, borderBottom: '1px solid var(--color-border)' }}>
-            <h4 style={{ margin: '0 0 10px' }}>إضافة تحديث للسجل الزمني</h4>
-            <div className="form-grid">
-              <FormField label="عنوان التحديث" required>
-                <input
-                  type="text"
-                  className="input"
-                  value={tlTitle}
-                  onChange={(e) => setTlTitle(e.target.value)}
-                  placeholder="مثال: إيداع مذكرة رد أو تواصل مع العميل"
-                />
-              </FormField>
-              <FormField label="تفاصيل إضافية">
-                <input
-                  type="text"
-                  className="input"
-                  value={tlDesc}
-                  onChange={(e) => setTlDesc(e.target.value)}
-                  placeholder="وصف موجز للتحديث..."
-                />
-              </FormField>
-            </div>
-            <div style={{ marginTop: 12 }}>
-              <button type="submit" className="btn btn-primary btn-sm" disabled={tlSaving}>
-                <Plus size={15} /> {tlSaving ? 'جارٍ الإضافة...' : 'إضافة تحديث'}
-              </button>
-            </div>
-          </form>
+          {canAdd && (
+            <form onSubmit={handleAddTimeline} style={{ marginBottom: 20, paddingBottom: 18, borderBottom: '1px solid var(--color-border)' }}>
+              <h4 style={{ margin: '0 0 10px' }}>إضافة تحديث للسجل الزمني</h4>
+              <div className="form-grid">
+                <FormField label="عنوان التحديث" required>
+                  <input
+                    type="text"
+                    className="input"
+                    value={tlTitle}
+                    onChange={(e) => setTlTitle(e.target.value)}
+                    placeholder="مثال: إيداع مذكرة رد أو تواصل مع العميل"
+                  />
+                </FormField>
+                <FormField label="تفاصيل إضافية">
+                  <input
+                    type="text"
+                    className="input"
+                    value={tlDesc}
+                    onChange={(e) => setTlDesc(e.target.value)}
+                    placeholder="وصف موجز للتحديث..."
+                  />
+                </FormField>
+              </div>
+              <div style={{ marginTop: 12 }}>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={tlSaving}>
+                  <Plus size={15} /> {tlSaving ? 'جارٍ الإضافة...' : 'إضافة تحديث'}
+                </button>
+              </div>
+            </form>
+          )}
 
           {timeline.length === 0 ? (
             <EmptyState
@@ -569,9 +620,11 @@ export function CaseDetailPage({
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">جلسات القضية</h3>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setHearingOpen(true)}>
-              <Plus size={15} /> إضافة جلسة
-            </button>
+            {canAdd && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setHearingOpen(true)}>
+                <Plus size={15} /> إضافة جلسة
+              </button>
+            )}
           </div>
           <div className="card-body">
             {hearings.length === 0 ? (
@@ -608,9 +661,11 @@ export function CaseDetailPage({
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">المهام والتذكيرات المرتبطة</h3>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setTaskOpen(true)}>
-              <Plus size={15} /> إضافة مهمة
-            </button>
+            {canAdd && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setTaskOpen(true)}>
+                <Plus size={15} /> إضافة مهمة
+              </button>
+            )}
           </div>
           <div className="card-body">
             {tasks.length === 0 ? (
@@ -634,13 +689,15 @@ export function CaseDetailPage({
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <TaskPriorityBadge priority={t.priority} />
                       <TaskStatusBadge status={t.status} isOverdue={t.isOverdue} />
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => toggleTaskDone(t)}
-                      >
-                        <CheckCircle2 size={14} /> {t.status === 'done' ? 'إعادة فتح' : 'إنجاز'}
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => toggleTaskDone(t)}
+                        >
+                          <CheckCircle2 size={14} /> {t.status === 'done' ? 'إعادة فتح' : 'إنجاز'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -654,9 +711,11 @@ export function CaseDetailPage({
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">المستندات المؤرشفة للقضية</h3>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setDocOpen(true)}>
-              <Plus size={15} /> إضافة مستند تجريبي
-            </button>
+            {canAdd && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setDocOpen(true)}>
+                <Plus size={15} /> إضافة مستند تجريبي
+              </button>
+            )}
           </div>
           <div className="card-body">
             {documents.length === 0 ? (
@@ -679,13 +738,15 @@ export function CaseDetailPage({
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                       <span className="badge badge-gold">{doc.fileType}</span>
                       <span className="badge badge-neutral">{formatDateAr(doc.addedAt)}</span>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => onNavigate(`/archive?caseId=${legalCase.id}`)}
-                      >
-                        <Pencil size={13} /> عرض في الأرشيف
-                      </button>
+                      {canDownload && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => onNavigate(`/archive?caseId=${legalCase.id}`)}
+                        >
+                          <Pencil size={13} /> عرض في الأرشيف
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -787,7 +848,10 @@ export function CaseDetailPage({
           </FormField>
           <FormField label="تصنيف المستند" required>
             <select className="select" value={docCategory} onChange={(e) => setDocCategory(e.target.value)}>
-              {DOC_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              {docCategory && !terms.docCategories.includes(docCategory) && (
+                <option value={docCategory}>{docCategory}</option>
+              )}
+              {terms.docCategories.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </FormField>
           <FormField label="ملف الأرشيف (خزانة / درج)" fullSpan>
@@ -805,6 +869,14 @@ export function CaseDetailPage({
           </FormField>
         </form>
       </Modal>
+
+      <PrintCaseReportModal
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        branding={branding}
+        detail={detail}
+        initialMode={printMode}
+      />
     </div>
   );
 }

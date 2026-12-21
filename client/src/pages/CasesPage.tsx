@@ -13,8 +13,7 @@ import {
 } from 'lucide-react';
 import {
   CASE_STATUS_LABELS,
-  CASE_TYPES,
-  LITIGATION_DEGREES,
+  type CaseDetailData,
   type CaseStatus,
   type Client,
   type DemoUser,
@@ -30,20 +29,66 @@ import {
   type CaseInput
 } from '@shared/validation';
 import { api, ApiError } from '../services/api';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
+import { useLookupTerms } from '../contexts/LookupTermsContext';
 import { useToast } from '../components/ToastProvider';
 import { ConfirmDialog, Modal } from '../components/Modal';
+import { PrintCaseReportModal } from '../components/PrintCaseReportModal';
 import { PrintHearingRollModal } from '../components/PrintHearingRollModal';
 import { CaseStatusBadge, EmptyState, FormField, PageHeader } from '../components/UiPrimitives';
 import { formatDateAr, todayInputDate } from '../utils/format';
 
-function emptyCaseForm(defaultClientId = '', defaultLawyer = ''): CaseInput {
+function renderCaseTypeOptions(
+  caseTypes: string[],
+  options?: {
+    includePersonalStatusAll?: boolean;
+    currentValue?: string;
+  }
+) {
+  const currentValue = options?.currentValue?.trim();
+  const hasLegacyOrCustomValue = Boolean(currentValue) && !caseTypes.includes(currentValue!);
+  const generalTypes = caseTypes.filter((t) => !t.startsWith('أحوال شخصية'));
+  const personalStatusTypes = caseTypes.filter((t) => t.startsWith('أحوال شخصية'));
+
+  return (
+    <>
+      {hasLegacyOrCustomValue && (
+        <option value={currentValue}>
+          {currentValue === 'أحوال شخصية' ? 'أحوال شخصية (عام)' : currentValue}
+        </option>
+      )}
+      <optgroup label="أنواع القضايا">
+        {generalTypes.map((type) => (
+          <option key={type} value={type}>{type}</option>
+        ))}
+      </optgroup>
+      {(personalStatusTypes.length > 0 || options?.includePersonalStatusAll) && (
+        <optgroup label="قضايا الأحوال الشخصية">
+          {options?.includePersonalStatusAll && (
+            <option value="أحوال شخصية">أحوال شخصية (الكل)</option>
+          )}
+          {personalStatusTypes.map((type) => (
+            <option key={type} value={type}>{type}</option>
+          ))}
+        </optgroup>
+      )}
+    </>
+  );
+}
+
+function emptyCaseForm(
+  defaultClientId = '',
+  defaultLawyer = '',
+  defaultCaseType = 'تجاري',
+  defaultDegree = 'ابتدائي'
+): CaseInput {
   return {
     paperFileNumber: '',
     caseNumber: '',
     title: '',
     clientId: defaultClientId,
-    caseType: CASE_TYPES[0],
-    litigationDegree: 'ابتدائي',
+    caseType: defaultCaseType,
+    litigationDegree: defaultDegree,
     court: '',
     circuit: '',
     opponent: '',
@@ -92,10 +137,22 @@ export function CasesPage({
   const [rollHearings, setRollHearings] = useState<Hearing[]>([]);
   const [loadingRoll, setLoadingRoll] = useState(false);
 
+  const [printCaseOpen, setPrintCaseOpen] = useState(false);
+  const [printCaseLoading, setPrintCaseLoading] = useState(false);
+  const [printCaseDetail, setPrintCaseDetail] = useState<CaseDetailData | null>(null);
+
   const [deletingCase, setDeletingCase] = useState<LegalCase | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const { showToast } = useToast();
+  const { terms } = useLookupTerms();
+  const { can } = useCurrentUser();
+  const canAdd = can('canAdd');
+  const canEdit = can('canEdit');
+  const canDelete = can('canDelete');
+  const canSearch = can('canSearch');
+  const canPrint = can('canPrint');
+  const canDownload = can('canDownload');
 
   useEffect(() => {
     setClientFilter(initialClientId);
@@ -146,6 +203,21 @@ export function CasesPage({
     }
   };
 
+  const openPrintCaseModal = async (caseId: string) => {
+    setPrintCaseOpen(true);
+    setPrintCaseLoading(true);
+    setPrintCaseDetail(null);
+    try {
+      const detail = await api.cases.getDetail(caseId);
+      setPrintCaseDetail(detail);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر تحميل تفاصيل القضية للطباعة', 'error');
+      setPrintCaseOpen(false);
+    } finally {
+      setPrintCaseLoading(false);
+    }
+  };
+
   useEffect(() => {
     loadReferenceData();
   }, [loadReferenceData]);
@@ -164,7 +236,12 @@ export function CasesPage({
       // fallback to local count + 1
     }
     setForm({
-      ...emptyCaseForm(clients[0]?.id ?? '', users[0]?.fullName ?? ''),
+      ...emptyCaseForm(
+        clients[0]?.id ?? '',
+        users[0]?.fullName ?? '',
+        terms.caseTypes[0] ?? 'تجاري',
+        terms.litigationDegrees.includes('ابتدائي') ? 'ابتدائي' : (terms.litigationDegrees[0] ?? 'ابتدائي')
+      ),
       paperFileNumber: suggestedPaperNumber,
       caseNumber: `CASE-2026-${100 + cases.length + 1}`
     });
@@ -272,15 +349,30 @@ export function CasesPage({
         subtitle="متابعة القضايا المفتوحة والمعلقة والمغلقة مع درجة التقاضي وتنبيهات الطعن وطباعة رول الجلسات."
         actions={
           <>
-            <button type="button" className="btn btn-accent" onClick={openPrintRollModal}>
-              <Printer size={16} /> طباعة رول الجلسات
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => onNavigate('/search?tab=cases')}>
-              <Search size={16} /> شاشة البحث السريع
-            </button>
-            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-              <Plus size={16} /> قضية جديدة
-            </button>
+            {canPrint && (
+              <>
+                <button type="button" className="btn btn-accent" onClick={openPrintRollModal}>
+                  <Printer size={16} /> طباعة رول الجلسات
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => onNavigate('/reports?mode=all-cases')}
+                >
+                  <Printer size={16} /> تقرير كل القضايا
+                </button>
+              </>
+            )}
+            {canSearch && (
+              <button type="button" className="btn btn-secondary" onClick={() => onNavigate('/search?tab=cases')}>
+                <Search size={16} /> شاشة البحث السريع
+              </button>
+            )}
+            {canAdd && (
+              <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+                <Plus size={16} /> قضية جديدة
+              </button>
+            )}
           </>
         }
       />
@@ -316,7 +408,8 @@ export function CasesPage({
         </div>
       )}
 
-      <div className="filters-bar">
+      {canSearch && (
+        <div className="filters-bar">
         <div className="filter-control" style={{ minWidth: 190 }}>
           <label htmlFor="cases-search">بحث بالرقم / العنوان / الخصم</label>
           <input
@@ -389,9 +482,7 @@ export function CasesPage({
             onChange={(e) => setTypeFilter(e.target.value)}
           >
             <option value="all">كل الأنواع</option>
-            {CASE_TYPES.map((t) => (
-              <option key={t} value={t}>{t}</option>
-            ))}
+            {renderCaseTypeOptions(terms.caseTypes, { includePersonalStatusAll: true })}
           </select>
         </div>
 
@@ -404,7 +495,7 @@ export function CasesPage({
             onChange={(e) => setDegreeFilter(e.target.value)}
           >
             <option value="all">كل الدرجات</option>
-            {LITIGATION_DEGREES.map((d) => (
+            {terms.litigationDegrees.map((d) => (
               <option key={d} value={d}>{d}</option>
             ))}
           </select>
@@ -440,6 +531,7 @@ export function CasesPage({
           </select>
         </div>
       </div>
+      )}
 
       <div className="card">
         {loading ? (
@@ -450,9 +542,11 @@ export function CasesPage({
             title="لا توجد قضايا مطابقة"
             description="جرّب تغيير معايير التصفية أو أضف قضية جديدة."
             action={
-              <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-                <Plus size={16} /> إضافة قضية
-              </button>
+              canAdd ? (
+                <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+                  <Plus size={16} /> إضافة قضية
+                </button>
+              ) : undefined
             }
           />
         ) : (
@@ -516,17 +610,25 @@ export function CasesPage({
                       )}
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        className="badge badge-gold"
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => onNavigate(`/archive?caseId=${cs.id}`)}
-                        title="عرض المستندات المؤرشفة إلكترونيًا لهذه القضية"
-                      >
-                        <FolderArchive size={13} />
-                        {cs.documentsCount ?? 0} مستند
-                        {cs.electronicFolderCodes ? ` • ${cs.electronicFolderCodes}` : ''}
-                      </button>
+                      {canDownload ? (
+                        <button
+                          type="button"
+                          className="badge badge-gold"
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => onNavigate(`/archive?caseId=${cs.id}`)}
+                          title="عرض المستندات المؤرشفة إلكترونيًا لهذه القضية"
+                        >
+                          <FolderArchive size={13} />
+                          {cs.documentsCount ?? 0} مستند
+                          {cs.electronicFolderCodes ? ` • ${cs.electronicFolderCodes}` : ''}
+                        </button>
+                      ) : (
+                        <span className="badge badge-gold">
+                          <FolderArchive size={13} />
+                          {cs.documentsCount ?? 0} مستند
+                          {cs.electronicFolderCodes ? ` • ${cs.electronicFolderCodes}` : ''}
+                        </span>
+                      )}
                     </td>
                     <td>{cs.opponent}</td>
                     <td>{cs.assignedLawyerName}</td>
@@ -573,24 +675,39 @@ export function CasesPage({
                         >
                           <Eye size={15} />
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm btn-icon"
-                          title="تعديل"
-                          aria-label={`تعديل ${cs.caseNumber}`}
-                          onClick={() => openEditModal(cs)}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm btn-icon"
-                          title="حذف"
-                          aria-label={`حذف ${cs.caseNumber}`}
-                          onClick={() => setDeletingCase(cs)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {canPrint && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            title="طباعة القضية / ملخص القضية"
+                            aria-label={`طباعة ${cs.caseNumber}`}
+                            onClick={() => void openPrintCaseModal(cs.id)}
+                          >
+                            <Printer size={15} />
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            title="تعديل"
+                            aria-label={`تعديل ${cs.caseNumber}`}
+                            onClick={() => openEditModal(cs)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm btn-icon"
+                            title="حذف"
+                            aria-label={`حذف ${cs.caseNumber}`}
+                            onClick={() => setDeletingCase(cs)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -669,9 +786,7 @@ export function CasesPage({
               value={form.caseType}
               onChange={(e) => setForm({ ...form, caseType: e.target.value })}
             >
-              {CASE_TYPES.map((type) => (
-                <option key={type} value={type}>{type}</option>
-              ))}
+              {renderCaseTypeOptions(terms.caseTypes, { currentValue: form.caseType })}
             </select>
           </FormField>
 
@@ -682,12 +797,15 @@ export function CasesPage({
               onChange={(e) => {
                 const nextDegree = e.target.value as LitigationDegree;
                 const autoDeadline = form.judgmentDate
-                  ? computeDefaultAppealDeadline(nextDegree, form.judgmentDate)
+                  ? computeDefaultAppealDeadline(nextDegree, form.judgmentDate, terms.appealDaysByDegree)
                   : form.appealDeadline ?? '';
                 setForm({ ...form, litigationDegree: nextDegree, appealDeadline: autoDeadline });
               }}
             >
-              {LITIGATION_DEGREES.map((degree) => (
+              {form.litigationDegree && !terms.litigationDegrees.includes(form.litigationDegree) && (
+                <option value={form.litigationDegree}>{form.litigationDegree}</option>
+              )}
+              {terms.litigationDegrees.map((degree) => (
                 <option key={degree} value={degree}>{degree}</option>
               ))}
             </select>
@@ -774,7 +892,9 @@ export function CasesPage({
               onChange={(e) => {
                 const nextJudgment = e.target.value;
                 const degree = (form.litigationDegree ?? 'ابتدائي') as LitigationDegree;
-                const computed = nextJudgment ? computeDefaultAppealDeadline(degree, nextJudgment) : '';
+                const computed = nextJudgment
+                  ? computeDefaultAppealDeadline(degree, nextJudgment, terms.appealDaysByDegree)
+                  : '';
                 setForm({
                   ...form,
                   judgmentDate: nextJudgment,
@@ -887,6 +1007,15 @@ export function CasesPage({
         cases={cases}
         hearings={rollHearings}
         loading={loadingRoll}
+      />
+
+      <PrintCaseReportModal
+        open={printCaseOpen}
+        onClose={() => setPrintCaseOpen(false)}
+        branding={branding}
+        detail={printCaseDetail}
+        loading={printCaseLoading}
+        initialMode="summary"
       />
     </div>
   );

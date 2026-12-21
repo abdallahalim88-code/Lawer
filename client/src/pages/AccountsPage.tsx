@@ -18,7 +18,9 @@ import {
   type LegalCase
 } from '@shared/types';
 import { validateAccountEntryInput, type AccountEntryInput } from '@shared/validation';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
 import { api, ApiError } from '../services/api';
+import { useLookupTerms } from '../contexts/LookupTermsContext';
 import { useToast } from '../components/ToastProvider';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import { EmptyState, FormField, PageHeader } from '../components/UiPrimitives';
@@ -73,6 +75,12 @@ export function AccountsPage({ onNavigate }: { onNavigate: (path: string) => voi
   const [deleting, setDeleting] = useState(false);
 
   const { showToast } = useToast();
+  const { can } = useCurrentUser();
+  const canAdd = can('canAdd');
+  const canEdit = can('canEdit');
+  const canDelete = can('canDelete');
+  const canSearch = can('canSearch');
+  const { terms } = useLookupTerms();
 
   const loadRefs = useCallback(async () => {
     try {
@@ -192,9 +200,11 @@ export function AccountsPage({ onNavigate }: { onNavigate: (path: string) => voi
         title="الحسابات والأتعاب والمصروفات"
         subtitle="إدارة اتفاقيات الأتعاب، الدفعات المحصلة، المصروفات القضائية، والمصروفات الإدارية للمكتب."
         actions={
-          <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-            <Plus size={16} /> قيد مالي جديد
-          </button>
+          canAdd ? (
+            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+              <Plus size={16} /> قيد مالي جديد
+            </button>
+          ) : null
         }
       />
 
@@ -256,7 +266,8 @@ export function AccountsPage({ onNavigate }: { onNavigate: (path: string) => voi
         </div>
       </section>
 
-      <div className="filters-bar">
+      {canSearch && (
+        <div className="filters-bar">
         <div className="filter-control" style={{ minWidth: 220 }}>
           <label htmlFor="accounts-search">بحث في الحسابات</label>
           <input
@@ -290,6 +301,7 @@ export function AccountsPage({ onNavigate }: { onNavigate: (path: string) => voi
           </select>
         </div>
       </div>
+      )}
 
       <div className="card">
         {loading ? (
@@ -300,9 +312,11 @@ export function AccountsPage({ onNavigate }: { onNavigate: (path: string) => voi
             title="لا توجد قيود مالية مطابقة"
             description="أضف قيدًا ماليًا جديدًا أو بدّل معايير التصفية."
             action={
-              <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-                <Plus size={16} /> إضافة قيد مالي
-              </button>
+              canAdd ? (
+                <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+                  <Plus size={16} /> إضافة قيد مالي
+                </button>
+              ) : undefined
             }
           />
         ) : (
@@ -355,22 +369,26 @@ export function AccountsPage({ onNavigate }: { onNavigate: (path: string) => voi
                     <td>{formatDateAr(item.entryDate)}</td>
                     <td>
                       <div className="table-actions">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm btn-icon"
-                          aria-label={`تعديل ${item.entryNumber}`}
-                          onClick={() => openEditModal(item)}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm btn-icon"
-                          aria-label={`حذف ${item.entryNumber}`}
-                          onClick={() => setDeletingEntry(item)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            aria-label={`تعديل ${item.entryNumber}`}
+                            onClick={() => openEditModal(item)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm btn-icon"
+                            aria-label={`حذف ${item.entryNumber}`}
+                            onClick={() => setDeletingEntry(item)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -451,10 +469,13 @@ export function AccountsPage({ onNavigate }: { onNavigate: (path: string) => voi
           <FormField label="طريقة الدفع">
             <select
               className="select"
-              value={form.paymentMethod ?? PAYMENT_METHODS[0]}
+              value={form.paymentMethod ?? terms.paymentMethods[0] ?? PAYMENT_METHODS[0]}
               onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}
             >
-              {PAYMENT_METHODS.map((m) => (
+              {form.paymentMethod && !terms.paymentMethods.includes(form.paymentMethod) && (
+                <option value={form.paymentMethod}>{form.paymentMethod}</option>
+              )}
+              {terms.paymentMethods.map((m) => (
                 <option key={m} value={m}>{m}</option>
               ))}
             </select>

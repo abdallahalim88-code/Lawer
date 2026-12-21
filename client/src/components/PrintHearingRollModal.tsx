@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Printer } from 'lucide-react';
-import {
-  LITIGATION_DEGREES,
-  type Hearing,
-  type LegalCase,
-  type OfficeBranding
+import type {
+  Hearing,
+  LegalCase,
+  OfficeBranding
 } from '@shared/types';
+import { useLookupTerms } from '../contexts/LookupTermsContext';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
 import { Modal } from './Modal';
 import { OfficeLogo } from './OfficeLogo';
 import { formatDateAr, todayInputDate } from '../utils/format';
@@ -44,6 +45,9 @@ export function PrintHearingRollModal({
   hearings,
   loading
 }: PrintHearingRollModalProps) {
+  const { terms } = useLookupTerms();
+  const { can } = useCurrentUser();
+  const canPrint = can('canPrint');
   const [scope, setScope] = useState<RollScope>('upcoming');
   const [specificDate, setSpecificDate] = useState(todayInputDate());
   const [degreeFilter, setDegreeFilter] = useState<string>('all');
@@ -144,14 +148,16 @@ export function PrintHearingRollModal({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             إغلاق
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => window.print()}
-            disabled={filteredEntries.length === 0}
-          >
-            <Printer size={16} /> طباعة الرول الآن
-          </button>
+          {canPrint && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => window.print()}
+              disabled={filteredEntries.length === 0}
+            >
+              <Printer size={16} /> طباعة الرول الآن
+            </button>
+          )}
         </div>
       }
     >
@@ -193,7 +199,7 @@ export function PrintHearingRollModal({
             onChange={(e) => setDegreeFilter(e.target.value)}
           >
             <option value="all">كل الدرجات</option>
-            {LITIGATION_DEGREES.map((d) => (
+            {terms.litigationDegrees.map((d) => (
               <option key={d} value={d}>{d}</option>
             ))}
           </select>

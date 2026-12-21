@@ -15,12 +15,18 @@ import {
   validateFolderInput
 } from '@shared/validation';
 import { api, ApiError } from '../services/api';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
 import { useToast } from '../components/ToastProvider';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import { EmptyState, FormField, PageHeader } from '../components/UiPrimitives';
 import { formatDateAr } from '../utils/format';
 
 export function ArchiveCabinetsPage({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const { can } = useCurrentUser();
+  const canAdd = can('canAdd');
+  const canEdit = can('canEdit');
+  const canDelete = can('canDelete');
+
   const [hierarchy, setHierarchy] = useState<ArchiveHierarchy>({ cabinets: [], drawers: [], folders: [] });
   const [documents, setDocuments] = useState<ArchiveDocument[]>([]);
   const [cases, setCases] = useState<LegalCase[]>([]);
@@ -220,18 +226,20 @@ export function ArchiveCabinetsPage({ onNavigate }: { onNavigate: (path: string)
         title="تنظيم الأرشيف (خزائن ← أدراج ← ملفات)"
         subtitle="هيكلة الأرشيف الورقي والرقمي وربط كل ملف بقضية أو عميل محدد."
         actions={
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setEditingCab(null);
-              setCabForm({ code: `CAB-${hierarchy.cabinets.length + 1}`, name: '', location: '', description: '' });
-              setCabErrors({});
-              setCabModalOpen(true);
-            }}
-          >
-            <Plus size={16} /> خزانة جديدة
-          </button>
+          canAdd ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setEditingCab(null);
+                setCabForm({ code: `CAB-${hierarchy.cabinets.length + 1}`, name: '', location: '', description: '' });
+                setCabErrors({});
+                setCabModalOpen(true);
+              }}
+            >
+              <Plus size={16} /> خزانة جديدة
+            </button>
+          ) : null
         }
       />
 
@@ -264,27 +272,31 @@ export function ArchiveCabinetsPage({ onNavigate }: { onNavigate: (path: string)
                     {cab.drawersCount ?? 0} أدراج • {cab.foldersCount ?? 0} ملفات
                   </span>
                   <div className="table-actions" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm btn-icon"
-                      aria-label={`تعديل ${cab.name}`}
-                      onClick={() => {
-                        setEditingCab(cab);
-                        setCabForm({ code: cab.code, name: cab.name, location: cab.location, description: cab.description });
-                        setCabErrors({});
-                        setCabModalOpen(true);
-                      }}
-                    >
-                      <Pencil size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm btn-icon"
-                      aria-label={`حذف ${cab.name}`}
-                      onClick={() => setConfirmDelete({ type: 'cabinet', id: cab.id, label: cab.name })}
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm btn-icon"
+                        aria-label={`تعديل ${cab.name}`}
+                        onClick={() => {
+                          setEditingCab(cab);
+                          setCabForm({ code: cab.code, name: cab.name, location: cab.location, description: cab.description });
+                          setCabErrors({});
+                          setCabModalOpen(true);
+                        }}
+                      >
+                        <Pencil size={13} />
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm btn-icon"
+                        aria-label={`حذف ${cab.name}`}
+                        onClick={() => setConfirmDelete({ type: 'cabinet', id: cab.id, label: cab.name })}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -298,7 +310,7 @@ export function ArchiveCabinetsPage({ onNavigate }: { onNavigate: (path: string)
             <h3 className="card-title">
               <Folder size={17} /> 2. الأدراج ({visibleDrawers.length})
             </h3>
-            {selectedCabinetId && (
+            {selectedCabinetId && canAdd && (
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -341,33 +353,37 @@ export function ArchiveCabinetsPage({ onNavigate }: { onNavigate: (path: string)
                     {drw.foldersCount ?? 0} ملف • السعة {drw.capacity}
                   </span>
                   <div className="table-actions" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm btn-icon"
-                      aria-label={`تعديل ${drw.name}`}
-                      onClick={() => {
-                        setEditingDrw(drw);
-                        setDrwForm({
-                          cabinetId: drw.cabinetId,
-                          code: drw.code,
-                          name: drw.name,
-                          capacity: drw.capacity,
-                          description: drw.description
-                        });
-                        setDrwErrors({});
-                        setDrwModalOpen(true);
-                      }}
-                    >
-                      <Pencil size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm btn-icon"
-                      aria-label={`حذف ${drw.name}`}
-                      onClick={() => setConfirmDelete({ type: 'drawer', id: drw.id, label: drw.name })}
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm btn-icon"
+                        aria-label={`تعديل ${drw.name}`}
+                        onClick={() => {
+                          setEditingDrw(drw);
+                          setDrwForm({
+                            cabinetId: drw.cabinetId,
+                            code: drw.code,
+                            name: drw.name,
+                            capacity: drw.capacity,
+                            description: drw.description
+                          });
+                          setDrwErrors({});
+                          setDrwModalOpen(true);
+                        }}
+                      >
+                        <Pencil size={13} />
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm btn-icon"
+                        aria-label={`حذف ${drw.name}`}
+                        onClick={() => setConfirmDelete({ type: 'drawer', id: drw.id, label: drw.name })}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -381,7 +397,7 @@ export function ArchiveCabinetsPage({ onNavigate }: { onNavigate: (path: string)
             <h3 className="card-title">
               <FolderOpen size={17} /> 3. الملفات ({visibleFolders.length})
             </h3>
-            {selectedDrawerId && (
+            {selectedDrawerId && canAdd && (
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -429,34 +445,38 @@ export function ArchiveCabinetsPage({ onNavigate }: { onNavigate: (path: string)
                     {fld.documentsCount ?? 0} مستندات
                   </span>
                   <div className="table-actions" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm btn-icon"
-                      aria-label={`تعديل ${fld.title}`}
-                      onClick={() => {
-                        setEditingFld(fld);
-                        setFldForm({
-                          drawerId: fld.drawerId,
-                          folderCode: fld.folderCode,
-                          title: fld.title,
-                          clientId: fld.clientId ?? '',
-                          caseId: fld.caseId ?? '',
-                          notes: fld.notes
-                        });
-                        setFldErrors({});
-                        setFldModalOpen(true);
-                      }}
-                    >
-                      <Pencil size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm btn-icon"
-                      aria-label={`حذف ${fld.title}`}
-                      onClick={() => setConfirmDelete({ type: 'folder', id: fld.id, label: fld.title })}
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm btn-icon"
+                        aria-label={`تعديل ${fld.title}`}
+                        onClick={() => {
+                          setEditingFld(fld);
+                          setFldForm({
+                            drawerId: fld.drawerId,
+                            folderCode: fld.folderCode,
+                            title: fld.title,
+                            clientId: fld.clientId ?? '',
+                            caseId: fld.caseId ?? '',
+                            notes: fld.notes
+                          });
+                          setFldErrors({});
+                          setFldModalOpen(true);
+                        }}
+                      >
+                        <Pencil size={13} />
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm btn-icon"
+                        aria-label={`حذف ${fld.title}`}
+                        onClick={() => setConfirmDelete({ type: 'folder', id: fld.id, label: fld.title })}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

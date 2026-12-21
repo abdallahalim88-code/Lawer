@@ -1,8 +1,13 @@
 node_modules/
 client/dist/
+release/
 data/*.sqlite
 data/*.sqlite-wal
 data/*.sqlite-shm
 .env
 .env.*
+!.env.example
 *.log
+scripts/launcher/cloudflared.exe
+scripts/launcher/sanad.ico
+scripts/launcher/vendor.ico

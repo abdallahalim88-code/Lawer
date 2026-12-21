@@ -76,6 +76,106 @@ export interface LicensePayload {
   e: string; // Expiry YYYY-MM-DD (or 9999-12-31 for lifetime)
   p?: string; // Plan label
   i?: string; // Issued date YYYY-MM-DD
+  mu?: number; // Max active users
+  md?: number; // Max desktop devices
+  mm?: number; // Max mobile devices
+  od?: number; // Max offline grace days (0 = always online / 15m cache)
+  cu?: string; // Online check server base URL
+  sid?: string; // Vendor subscriber ID
+}
+
+export interface LicenseLeasePayload {
+  m: string;
+  s: 'active' | 'trial' | 'suspended' | 'expired' | 'revoked';
+  e: string;
+  p?: string;
+  v: string; // Verified-at ISO timestamp
+  u: string; // Valid-until ISO timestamp
+  mu?: number | null;
+  md?: number | null;
+  mm?: number | null;
+  od?: number | null;
+}
+
+const CLOCK_HWM_SALT = 'SANAD_CLOCK_GUARD_V1_9f4b2c71';
+
+function parseOptionalInt(val: unknown, min = 0): number | null {
+  if (val === undefined || val === null || val === '') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < min) return null;
+  return Math.floor(n);
+}
+
+export function signClockHwm(machineId: string, timestampMs: number): string {
+  const ts = Math.floor(timestampMs);
+  const key = `${machineId.trim().toUpperCase()}|${CLOCK_HWM_SALT}`;
+  const sig = crypto.createHmac('sha256', key).update(String(ts)).digest('hex').slice(0, 24);
+  return `${ts}.${sig}`;
+}
+
+export function verifyClockHwm(machineId: string, rawValue: string | undefined | null): number | null {
+  if (!rawValue || typeof rawValue !== 'string') return null;
+  const idx = rawValue.indexOf('.');
+  if (idx <= 0) return null;
+  const tsRaw = rawValue.slice(0, idx);
+  const sigRaw = rawValue.slice(idx + 1);
+  const ts = Number(tsRaw);
+  if (!Number.isFinite(ts) || ts <= 0) return null;
+  const expected = signClockHwm(machineId, ts);
+  const expectedSig = expected.slice(expected.indexOf('.') + 1);
+  try {
+    if (sigRaw.length !== expectedSig.length) return null;
+    if (!crypto.timingSafeEqual(Buffer.from(sigRaw, 'utf8'), Buffer.from(expectedSig, 'utf8'))) {
+      return null;
+    }
+    return Math.floor(ts);
+  } catch {
+    return null;
+  }
+}
+
+export function verifyLeaseToken(
+  rawLease: string | undefined | null,
+  expectedMachineId?: string
+): LicenseLeasePayload | null {
+  if (!rawLease || typeof rawLease !== 'string') return null;
+  const trimmed = rawLease.replace(/\s+/g, '');
+  const parts = trimmed.split('.');
+  if (parts.length !== 3 || parts[0] !== 'ELG_LEASE') return null;
+
+  try {
+    const [, payloadB64, sigB64] = parts;
+    const publicKey = process.env.LAW_OFFICE_PUBLIC_KEY?.trim() || VENDOR_PUBLIC_KEY_PEM;
+    const isAuthentic = crypto.verify(
+      null,
+      Buffer.from(payloadB64, 'utf8'),
+      publicKey,
+      Buffer.from(sigB64, 'base64url')
+    );
+    if (!isAuthentic) return null;
+
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as Partial<LicenseLeasePayload>;
+    if (!parsed.m || !parsed.s || !parsed.e || !parsed.v || !parsed.u) return null;
+    const machineId = (expectedMachineId || getMachineId()).trim().toUpperCase();
+    if (parsed.m.trim().toUpperCase() !== machineId) return null;
+    if (!['active', 'trial', 'suspended', 'expired', 'revoked'].includes(parsed.s)) return null;
+    if (Number.isNaN(Date.parse(parsed.v)) || Number.isNaN(Date.parse(parsed.u))) return null;
+
+    return {
+      m: parsed.m.trim().toUpperCase(),
+      s: parsed.s,
+      e: parsed.e,
+      p: parsed.p?.trim() || 'PRO',
+      v: parsed.v,
+      u: parsed.u,
+      mu: parseOptionalInt(parsed.mu, 1),
+      md: parseOptionalInt(parsed.md, 0),
+      mm: parseOptionalInt(parsed.mm, 0),
+      od: parseOptionalInt(parsed.od, 0)
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function verifyLicenseKey(
@@ -136,11 +236,22 @@ export function verifyLicenseKey(
         daysRemaining: null
       };
     }
+    const maxUsers = parseOptionalInt(parsed.mu, 1);
+    const maxDesktopDevices = parseOptionalInt(parsed.md, 0);
+    const maxMobileDevices = parseOptionalInt(parsed.mm, 0);
+    const maxOfflineDays = parseOptionalInt(parsed.od, 0);
+
     payload = {
       m: parsed.m.trim().toUpperCase(),
       e: parsed.e,
       p: parsed.p?.trim() || 'PRO',
-      i: parsed.i
+      i: parsed.i,
+      mu: maxUsers ?? undefined,
+      md: maxDesktopDevices ?? undefined,
+      mm: maxMobileDevices ?? undefined,
+      od: maxOfflineDays ?? undefined,
+      cu: typeof parsed.cu === 'string' && parsed.cu.trim() ? parsed.cu.trim().replace(/\/+$/, '') : undefined,
+      sid: typeof parsed.sid === 'string' && parsed.sid.trim() ? parsed.sid.trim() : undefined
     };
   } catch {
     return {
@@ -153,6 +264,15 @@ export function verifyLicenseKey(
     };
   }
 
+  const extendedFields = {
+    maxUsers: payload.mu ?? null,
+    maxDesktopDevices: payload.md ?? null,
+    maxMobileDevices: payload.mm ?? null,
+    maxOfflineDays: payload.od ?? null,
+    onlineCheckUrl: payload.cu ?? null,
+    subscriberId: payload.sid ?? null
+  };
+
   if (payload.m !== machineId) {
     return {
       valid: false,
@@ -160,7 +280,8 @@ export function verifyLicenseKey(
       machineId,
       expiresAt: payload.e,
       plan: payload.p ?? 'PRO',
-      daysRemaining: null
+      daysRemaining: null,
+      ...extendedFields
     };
   }
 
@@ -177,7 +298,8 @@ export function verifyLicenseKey(
       machineId,
       expiresAt: payload.e,
       plan: payload.p ?? 'PRO',
-      daysRemaining
+      daysRemaining,
+      ...extendedFields
     };
   }
 
@@ -187,7 +309,8 @@ export function verifyLicenseKey(
     machineId,
     expiresAt: payload.e,
     plan: payload.p ?? 'PRO',
-    daysRemaining: payload.e === '9999-12-31' ? null : daysRemaining
+    daysRemaining: payload.e === '9999-12-31' ? null : daysRemaining,
+    ...extendedFields
   };
 }
 

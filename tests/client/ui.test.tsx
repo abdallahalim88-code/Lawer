@@ -1,10 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '../../client/src/App';
+
+vi.mock('qrcode', () => ({
+  default: {
+    toDataURL: vi.fn(async (url: string) => `data:image/png;base64,QR_${encodeURIComponent(url)}`)
+  }
+}));
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  window.localStorage.clear();
+  document.documentElement.dataset.theme = 'classic-navy';
   window.history.pushState({}, '', '/');
 });
 
@@ -30,6 +38,7 @@ function mockFetchHandlers(options?: {
     logoDataUrl: '',
     address: 'جمهورية مصر العربية',
     phone: '01000001101',
+    themeId: 'classic-navy',
     isConfigured,
     updatedAt: '2026-12-04'
   };
@@ -45,6 +54,7 @@ function mockFetchHandlers(options?: {
     isActive: true,
     createdAt: '2026-10-01'
   };
+  let mockUsersState = [adminUser];
 
   const maintenanceUser = {
     id: 'usr_maint',
@@ -289,19 +299,111 @@ function mockFetchHandlers(options?: {
     ]
   };
 
+  let customTermsState = {
+    caseTypes: ['تجاري', 'اقتصادي', 'مدني', 'تعويضات', 'عمالي', 'عقاري', 'جنح', 'جنح جزئي', 'جنح مستأنف', 'جنايات', 'جزئي', 'إداري', 'أحوال شخصية - أسرة', 'أحوال شخصية - حبس'],
+    litigationDegrees: ['جزئي', 'كلي', 'ابتدائي', 'مستأنف عادي', 'مستأنف مستعجل', 'استئناف', 'نقض', 'إداري'],
+    appealDaysByDegree: { جزئي: 40, كلي: 40, ابتدائي: 40, استئناف: 60, إداري: 60, نقض: 0 } as Record<string, number>,
+    poaTypes: ['توكيل رسمي عام قضايا'],
+    adminWorkTypes: ['مأمورية محكمة'],
+    docCategories: ['عقد واتفاقية'],
+    paymentMethods: ['نقدي'],
+    items: [
+      { id: 't1', category: 'case_types', label: 'تجاري', appealDays: null, sortOrder: 1, isSystem: true, createdAt: '2026-12-01' },
+      { id: 't2', category: 'litigation_degrees', label: 'جزئي', appealDays: 40, sortOrder: 1, isSystem: true, createdAt: '2026-12-01' }
+    ]
+  };
+
+  let savedBackupsState: Array<{ filename: string; sizeBytes: number; createdAt: string; kind: 'auto' | 'manual' }> = [
+    { filename: 'sanad_auto_2026-12-13.sqlite', sizeBytes: 65536, createdAt: '2026-12-13T10:00:00Z', kind: 'auto' }
+  ];
+
+  const makeLicensePayload = () => ({
+    valid: isLicensed,
+    reason: isLicensed ? 'valid' : 'unlicensed',
+    machineId: 'ABCD-1234-EFGH-5678',
+    expiresAt: isLicensed ? activeExpiresAt : null,
+    plan: isLicensed ? activePlan : null,
+    daysRemaining: isLicensed ? (activePlan === 'TRIAL' ? 7 : 365) : null
+  });
+
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    const makeLicensePayload = () => ({
-      valid: isLicensed,
-      reason: isLicensed ? 'valid' : 'unlicensed',
-      machineId: 'ABCD-1234-EFGH-5678',
-      expiresAt: isLicensed ? activeExpiresAt : null,
-      plan: isLicensed ? activePlan : null,
-      daysRemaining: isLicensed ? (activePlan === 'TRIAL' ? 7 : 365) : null
-    });
 
     if (url.startsWith('/api/branding')) {
       return new Response(JSON.stringify(brandingPayload), { status: 200 });
+    }
+    if (url.startsWith('/api/settings/theme') && init?.method === 'PUT') {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      brandingPayload = { ...brandingPayload, themeId: body.themeId || 'classic-navy', updatedAt: '2026-12-21' };
+      return new Response(JSON.stringify(brandingPayload), { status: 200 });
+    }
+    if (url.startsWith('/api/reports/overview')) {
+      return new Response(
+        JSON.stringify({
+          generatedAt: '2026-12-21T00:00:00Z',
+          stats: {
+            totalClients: 1,
+            totalCases: 1,
+            openCases: 1,
+            pendingCases: 0,
+            closedCases: 0,
+            totalPoas: 1,
+            totalAdminWorks: 1,
+            totalDocuments: 2,
+            totalFeesAgreed: 50000,
+            totalCollected: 25000,
+            remainingFees: 25000
+          },
+          clients: [
+            {
+              id: 'cli_1',
+              name: 'شركة المدار',
+              fileNumber: 'CL-2026-001',
+              phone: '01012345678',
+              email: 'madar@demo.local',
+              address: 'القاهرة',
+              notes: '',
+              createdAt: '2026-10-01',
+              casesCount: 1,
+              documentsCount: 2,
+              poasCount: 1,
+              totalFeesAgreed: 50000,
+              totalCollected: 25000,
+              remainingFees: 25000
+            }
+          ],
+          cases: casesPayload
+        }),
+        { status: 200 }
+      );
+    }
+    const clientReportMatch = url.match(/^\/api\/clients\/([^/]+)\/report/);
+    if (clientReportMatch) {
+      return new Response(
+        JSON.stringify({
+          client: {
+            id: 'cli_1',
+            name: 'شركة المدار',
+            fileNumber: 'CL-2026-001',
+            phone: '01012345678',
+            email: 'madar@demo.local',
+            address: 'القاهرة',
+            notes: 'عميل مهم',
+            createdAt: '2026-10-01',
+            casesCount: 1,
+            documentsCount: 2
+          },
+          cases: casesPayload,
+          hearings: dashboardPayload.upcomingHearings,
+          poas: poaPayload,
+          adminWorks: adminWorksPayload,
+          accountEntries: accountsPayload.entries,
+          accountsSummary: accountsPayload.summary,
+          documents: dashboardPayload.recentDocuments,
+          generatedAt: '2026-12-21T00:00:00Z'
+        }),
+        { status: 200 }
+      );
     }
     if (url.startsWith('/api/settings/branding') && init?.method === 'PUT') {
       const body = init?.body ? JSON.parse(String(init.body)) : {};
@@ -328,6 +430,7 @@ function mockFetchHandlers(options?: {
         username: body.adminUsername,
         fullName: body.adminFullName || body.counselorName
       };
+      mockUsersState = [adminUser];
       isAuthenticated = true;
       return new Response(
         JSON.stringify({ ok: true, branding: brandingPayload, user: adminUser, token: 'setup-token' }),
@@ -348,6 +451,35 @@ function mockFetchHandlers(options?: {
     if (url.startsWith('/api/license/revoke')) {
       isLicensed = false;
       return new Response(JSON.stringify(makeLicensePayload()), { status: 200 });
+    }
+    if (url.startsWith('/api/terms')) {
+      return new Response(JSON.stringify(customTermsState), { status: 200 });
+    }
+    if (url === '/api/maintenance/terms' && init?.method === 'POST') {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      const newItem = {
+        id: `t_${customTermsState.items.length + 1}`,
+        category: body.category,
+        label: body.label,
+        appealDays: body.appealDays ?? null,
+        sortOrder: customTermsState.items.length + 1,
+        isSystem: false,
+        createdAt: '2026-12-13'
+      };
+      customTermsState = {
+        ...customTermsState,
+        caseTypes: body.category === 'case_types' ? [...customTermsState.caseTypes, body.label] : customTermsState.caseTypes,
+        items: [...customTermsState.items, newItem]
+      };
+      return new Response(JSON.stringify(newItem), { status: 201 });
+    }
+    if (url.startsWith('/api/system/backups') && (!init?.method || init.method === 'GET')) {
+      return new Response(JSON.stringify({ directory: 'D:\\Lawer\\data\\backups', items: savedBackupsState }), { status: 200 });
+    }
+    if (url === '/api/system/backups' && init?.method === 'POST') {
+      const created = { filename: 'sanad_manual_2026-12-13_15-00-00.sqlite', sizeBytes: 65536, createdAt: '2026-12-13T15:00:00Z', kind: 'manual' as const };
+      savedBackupsState = [created, ...savedBackupsState];
+      return new Response(JSON.stringify({ ok: true, message: 'تم حفظ نسخة احتياطية فورية', created, items: savedBackupsState }), { status: 201 });
     }
     if (url.startsWith('/api/maintenance/db-health')) {
       return new Response(
@@ -408,6 +540,58 @@ function mockFetchHandlers(options?: {
     if (url.startsWith('/api/dashboard')) {
       return new Response(JSON.stringify(dashboardPayload), { status: 200 });
     }
+    if (url.startsWith('/api/cases/case_1')) {
+      return new Response(
+        JSON.stringify({
+          legalCase: casesPayload[0],
+          client: {
+            id: 'cli_1',
+            name: 'شركة المدار',
+            fileNumber: 'CL-2026-001',
+            phone: '01012345678',
+            email: '',
+            address: 'القاهرة',
+            notes: '',
+            createdAt: '2026-10-01'
+          },
+          timeline: [
+            {
+              id: 'tl_1',
+              caseId: 'case_1',
+              eventType: 'opened',
+              title: 'فتح ملف القضية',
+              description: 'تم إيداع صحيفة الدعوى',
+              authorName: 'أ. طارق',
+              eventDate: '2026-10-01T10:00'
+            }
+          ],
+          hearings: dashboardPayload.upcomingHearings,
+          tasks: dashboardPayload.overdueTasks,
+          documents: dashboardPayload.recentDocuments,
+          folders: []
+        }),
+        { status: 200 }
+      );
+    }
+    if (url.startsWith('/api/clients')) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 'cli_1',
+            name: 'شركة المدار',
+            fileNumber: 'CL-2026-001',
+            phone: '01012345678',
+            email: 'madar@demo.local',
+            address: 'القاهرة',
+            notes: 'عميل مهم',
+            createdAt: '2026-10-01',
+            casesCount: 1,
+            documentsCount: 2
+          }
+        ]),
+        { status: 200 }
+      );
+    }
     if (url.startsWith('/api/cases')) {
       return new Response(JSON.stringify(casesPayload), { status: 200 });
     }
@@ -426,8 +610,30 @@ function mockFetchHandlers(options?: {
     if (url.startsWith('/api/documents')) {
       return new Response(JSON.stringify(dashboardPayload.recentDocuments), { status: 200 });
     }
+    const maintToggleMatch = url.match(/^\/api\/maintenance\/users\/([^/]+)\/toggle-active$/);
+    if (maintToggleMatch && init?.method === 'POST') {
+      const targetId = decodeURIComponent(maintToggleMatch[1]);
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      mockUsersState = mockUsersState.map((u) =>
+        u.id === targetId ? { ...u, isActive: Boolean(body.isActive) } : u
+      );
+      const updated = mockUsersState.find((u) => u.id === targetId) ?? adminUser;
+      return new Response(JSON.stringify(updated), { status: 200 });
+    }
+    if (url === '/api/system/clear-demo' && init?.method === 'POST') {
+      return new Response(
+        JSON.stringify({ ok: true, message: 'تم تفريغ البيانات وتصفير العداد ليبدأ التسلسل من (1) بنجاح' }),
+        { status: 200 }
+      );
+    }
+    const userItemMatch = url.match(/^\/api\/users\/([^/]+)$/);
+    if (userItemMatch && init?.method === 'DELETE') {
+      const targetId = decodeURIComponent(userItemMatch[1]);
+      mockUsersState = mockUsersState.filter((u) => u.id !== targetId);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
     if (url.startsWith('/api/users')) {
-      return new Response(JSON.stringify([adminUser]), { status: 200 });
+      return new Response(JSON.stringify(mockUsersState), { status: 200 });
     }
     if (url.startsWith('/api/system/backup')) {
       return new Response(new Uint8Array([83, 81, 76, 105, 116, 101]), {
@@ -627,8 +833,10 @@ describe('Arabic RTL Law Office Production UI', () => {
     await waitFor(() => {
       expect(screen.getByText('بيانات حسابي وتغيير كلمة المرور')).toBeInTheDocument();
       expect(screen.getAllByText('تحميل نسخة احتياطية (Backup)').length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText('تفريغ البيانات التجريبية وتصفير العداد').length).toBeGreaterThanOrEqual(1);
     });
+    // Data clearing button MUST NOT appear for regular office admin or employees
+    expect(screen.queryByText(/تفريغ البيانات التجريبية وتصفير العداد/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /تفريغ بيانات الأعمال/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('button', { name: /تحميل نسخة احتياطية \(Backup\)/i })[0]);
     await waitFor(() => {
@@ -694,6 +902,11 @@ describe('Arabic RTL Law Office Production UI', () => {
       expect(screen.getByText('بيان وإدارة القضايا')).toBeInTheDocument();
       expect(screen.getByText(/تنبيهات مواعيد الطعن القانونية/)).toBeInTheDocument();
       expect(screen.getByLabelText('درجة التقاضي')).toBeInTheDocument();
+      for (const expectedType of ['اقتصادي', 'تعويضات', 'جنح', 'جنح جزئي', 'جنح مستأنف', 'جنايات', 'أحوال شخصية - أسرة', 'أحوال شخصية - حبس', 'مستأنف عادي', 'مستأنف مستعجل']) {
+        expect(screen.getAllByRole('option', { name: expectedType }).length).toBeGreaterThanOrEqual(1);
+      }
+      expect(screen.getAllByRole('option', { name: 'جزئي' }).length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByRole('option', { name: 'كلي' })).toBeInTheDocument();
     });
 
     // Open Print Hearing Roll modal and click Print
@@ -786,6 +999,424 @@ describe('Arabic RTL Law Office Production UI', () => {
     await waitFor(() => {
       expect(screen.getByText(/سند سيستم \(Sanad System\) - لإدارة مكاتب المحاماة والأرشفة الإلكترونية/)).toBeInTheDocument();
       expect(screen.getAllByText(/مكتب المستقبل للمحاماة والتحكيم/).length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it('lets maintenance engineer add custom terms and view zero-data factory reset in /maintenance', async () => {
+    window.history.pushState({}, '', '/maintenance');
+    mockFetchHandlers({ authenticated: true, licensed: true, configured: true, role: 'maintenance' });
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('إدارة المصطلحات والقوائم المخصصة (مهندس البرمجة)')).toBeInTheDocument();
+      expect(screen.getByText('تصفير النظام للتسليم لعميل جديد (صفر بيانات)')).toBeInTheDocument();
+      expect(screen.getByText('sanad_auto_2026-12-13.sqlite')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'إنشاء نسخة فورية الآن' }));
+    await waitFor(() => {
+      expect(screen.getByText('sanad_manual_2026-12-13_15-00-00.sqlite')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText(/إضافة عنصر جديد إلى/), {
+      target: { value: 'تحكيم هندسي مخصص' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'إضافة للقائمة' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/تمت إضافة "تحكيم هندسي مخصص"/)).toBeInTheDocument();
+      expect(screen.getByText('تحكيم هندسي مخصص')).toBeInTheDocument();
+    });
+
+    // Maintenance engineer can suspend, reactivate, and delete users + clear business data
+    const suspendBtn = screen.getByRole('button', { name: 'إيقاف حساب المستشار القانوني للمكتب' });
+    fireEvent.click(suspendBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'تفعيل حساب المستشار القانوني للمكتب' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'تفعيل حساب المستشار القانوني للمكتب' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'إيقاف حساب المستشار القانوني للمكتب' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'تفريغ بيانات الأعمال وتصفير العداد' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'نعم، تفريغ البيانات وتصفير العداد' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'نعم، تفريغ البيانات وتصفير العداد' }));
+    await waitFor(() => {
+      expect(screen.getByText(/تم تفريغ البيانات وتصفير العداد ليبدأ التسلسل من \(1\) بنجاح/)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'حذف حساب المستشار القانوني للمكتب' }));
+    await waitFor(() => {
+      expect(screen.getByText(/تأكيد حذف حساب المستخدم نهائياً/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'تأكيد الحذف' }));
+    await waitFor(() => {
+      expect(screen.getByText(/تم حذف المستخدم "المستشار القانوني للمكتب" نهائياً/)).toBeInTheDocument();
+    });
+  });
+
+  it('supports printing Case Summary and Full Case from /cases and CaseDetailPage', async () => {
+    const printSpy = vi.fn();
+    vi.stubGlobal('print', printSpy);
+
+    window.history.pushState({}, '', '/cases');
+    mockFetchHandlers({ authenticated: true, licensed: true, configured: true, role: 'admin' });
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'طباعة CASE-2026-101' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'طباعة CASE-2026-101' }));
+    await waitFor(() => {
+      expect(screen.getByText('معاينة وطباعة ملخص القضية')).toBeInTheDocument();
+      expect(screen.getByText('ملخص آخر المستجدات والموقف الحالي')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /طباعة القضية كاملة/i }));
+    await waitFor(() => {
+      expect(screen.getByText('معاينة وطباعة ملف القضية الكامل')).toBeInTheDocument();
+      expect(screen.getByText('ملف القضية الشامل')).toBeInTheDocument();
+      expect(screen.getByText(/السجل الزمني وتطورات القضية/)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /طباعة الآن/i }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+
+    // Also verify direct buttons on CaseDetailPage (/cases/case_1)
+    fireEvent.click(screen.getAllByRole('button', { name: 'إغلاق' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'تفاصيل CASE-2026-101' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'طباعة ملخص القضية' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'طباعة القضية' })).toBeInTheDocument();
+    });
+  });
+
+  it('shows updated Egyptian case types and litigation degrees in /cases modal', async () => {
+    window.history.pushState({}, '', '/cases');
+    mockFetchHandlers({ authenticated: true, licensed: true, configured: true, role: 'admin' });
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /قضية جديدة/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /قضية جديدة/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('فتح ملف قضية جديد')).toBeInTheDocument();
+    });
+
+    expect(screen.getAllByRole('option', { name: 'جنح جزئي' }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole('option', { name: 'جنح مستأنف' }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole('option', { name: 'جزئي' }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole('option', { name: 'جزائي' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('option', { name: 'مستأنف عادي' }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole('option', { name: 'مستأنف مستعجل' }).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('lets admin grant/revoke employee permissions in /settings and hides unauthorized controls for employees', async () => {
+    let lastUserPutBody: Record<string, unknown> | null = null;
+    window.history.pushState({}, '', '/settings');
+    const baseAdminFetch = mockFetchHandlers({ authenticated: true, licensed: true, configured: true, role: 'admin' });
+    const empUserRecord = {
+      id: 'usr_emp_2',
+      username: 'noura',
+      fullName: 'أ. نورة المنصور',
+      email: 'noura@demo.local',
+      phone: '01000001102',
+      role: 'lawyer',
+      specialty: 'محامية استئناف',
+      isActive: true,
+      permissions: {
+        canAdd: true,
+        canEdit: false,
+        canDelete: false,
+        canSearch: true,
+        canPrint: false,
+        canDownload: false
+      },
+      createdAt: '2026-01-01'
+    };
+
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === '/api/users' && (!init?.method || init.method === 'GET')) {
+        const res = await baseAdminFetch(input, init);
+        const list = (await res.json()) as Array<Record<string, unknown>>;
+        return new Response(JSON.stringify([...list, empUserRecord]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+      if (url === '/api/users/usr_emp_2' && init?.method === 'PUT' && typeof init.body === 'string') {
+        lastUserPutBody = JSON.parse(init.body) as Record<string, unknown>;
+        return new Response(JSON.stringify({ ...empUserRecord, ...lastUserPutBody }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+      return baseAdminFetch(input, init);
+    });
+
+    const { unmount } = render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('إعدادات المكتب والمستخدمين')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'تعديل أ. نورة المنصور' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'تعديل أ. نورة المنصور' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('صلاحيات الموظف (على الكمبيوتر والموبايل)')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /سحب الكل/i }));
+    const printCheckbox = screen.getByRole('checkbox', { name: /طباعة/i }) as HTMLInputElement;
+    expect(printCheckbox.checked).toBe(false);
+    fireEvent.click(printCheckbox);
+    expect(printCheckbox.checked).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /حفظ التعديلات/i }));
+
+    await waitFor(() => {
+      expect(lastUserPutBody).not.toBeNull();
+      expect(lastUserPutBody?.permissions).toEqual({
+        canAdd: false,
+        canEdit: false,
+        canDelete: false,
+        canSearch: false,
+        canPrint: true,
+        canDownload: false
+      });
+    });
+
+    unmount();
+
+    // Now render as a restricted employee (all 6 permissions = false) on /cases & / & /search
+    window.history.pushState({}, '', '/');
+    const restrictedFetchBase = mockFetchHandlers({ authenticated: true, licensed: true, configured: true, role: 'admin' });
+    const restrictedPermissions = {
+      canAdd: false,
+      canEdit: false,
+      canDelete: false,
+      canSearch: false,
+      canPrint: false,
+      canDownload: false
+    };
+
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === '/api/auth/me') {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            user: {
+              id: 'usr_emp',
+              username: 'noura',
+              fullName: 'أ. نورة المنصور',
+              email: 'noura@demo.local',
+              role: 'lawyer',
+              isActive: true,
+              permissions: restrictedPermissions,
+              createdAt: '2026-01-01'
+            }
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return restrictedFetchBase(input, init);
+    });
+
+    const empRender = render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('heading', { name: 'مكتب المحاماة والاستشارات القانونية' }).length).toBeGreaterThanOrEqual(1);
+    });
+
+    // Print CSS restriction active & Search buttons hidden
+    expect(document.body.classList.contains('print-restricted')).toBe(true);
+    expect(screen.queryByRole('button', { name: /بحث قضايا/i })).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/بحث شامل فوري/i)).not.toBeInTheDocument();
+
+    // Navigate to Cases page: Add, Edit, Delete, Print, Search filters must be hidden
+    fireEvent.click(screen.getAllByRole('button', { name: 'بيان القضايا' })[0]);
+    await waitFor(() => {
+      expect(screen.getByText('بيان وإدارة القضايا')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole('button', { name: /قضية جديدة/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /طباعة رول الجلسات/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /شاشة البحث السريع/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'طباعة CASE-2026-101' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'تعديل CASE-2026-101' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'حذف CASE-2026-101' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('بحث بالرقم / العنوان / الخصم')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'التقارير والطباعة' })).not.toBeInTheDocument();
+
+    empRender.unmount();
+    document.body.classList.remove('print-restricted');
+  });
+
+  it('switches app color themes from topbar and prints separate client, case, and full office reports', async () => {
+    const printSpy = vi.fn();
+    vi.stubGlobal('print', printSpy);
+
+    const fetchMock = mockFetchHandlers({ authenticated: true, licensed: true, configured: true, role: 'admin' });
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'تغيير ألوان التطبيق' })).toBeInTheDocument();
+    });
+
+    // Switch to Obsidian Dark theme from Topbar palette
+    fireEvent.click(screen.getByRole('button', { name: 'تغيير ألوان التطبيق' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /الوضع الليلي الفاخر/i }));
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe('obsidian-dark');
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/settings/theme',
+        expect.objectContaining({ method: 'PUT' })
+      );
+    });
+
+    // Navigate to Reports Center and verify all 5 modes
+    fireEvent.click(screen.getAllByRole('button', { name: 'التقارير والطباعة' })[0]);
+    await waitFor(() => {
+      expect(screen.getByText('مركز التقارير والطباعة')).toBeInTheDocument();
+      expect(screen.getByText('التقرير الشامل لجميع العملاء والقضايا')).toBeInTheDocument();
+      expect(screen.getByText('سجل كل العملاء (1)')).toBeInTheDocument();
+      expect(screen.getByText('سجل كل القضايا (1)')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /تقرير عميل منفصل/i }));
+    await waitFor(() => {
+      expect(screen.getByText('تقرير شامل لبيانات العميل')).toBeInTheDocument();
+      expect(screen.getByText('عميل مهم')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /تقرير قضية منفصل/i }));
+    await waitFor(() => {
+      expect(screen.getByText('تقرير ملف القضية الكامل')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /طباعة التقرير الآن/i }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+
+    // Open single client report directly from Clients page row icon
+    fireEvent.click(screen.getAllByRole('button', { name: 'بيانات العملاء' })[0]);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'تقرير كل العملاء' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'تقرير شركة المدار' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'تقرير شركة المدار' }));
+    await waitFor(() => {
+      expect(screen.getByText('تقرير شامل للعميل: شركة المدار')).toBeInTheDocument();
+    });
+  });
+
+  it('opens Mobile QR modal from topbar, switches routes, and shows offline lock re-verify button', async () => {
+    const baseFetch = mockFetchHandlers({ authenticated: true, licensed: true, configured: true, role: 'admin' });
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === '/api/system/access-info') {
+        return new Response(
+          JSON.stringify({
+            lanUrl: 'http://192.168.1.50:3001',
+            localUrl: 'http://127.0.0.1:3001',
+            tunnelUrl: 'https://sanad-test.trycloudflare.com',
+            activePort: 3001,
+            limits: { maxUsers: 5, maxDesktopDevices: 2, maxMobileDevices: 1, maxOfflineDays: 3 },
+            usage: { activeUsers: 2, activeDesktopSessions: 1, activeMobileSessions: 0 }
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url === '/api/sessions') {
+        return new Response(
+          JSON.stringify({
+            items: [],
+            limits: { maxUsers: 5, maxDesktopDevices: 2, maxMobileDevices: 1, maxOfflineDays: 3 },
+            usage: { activeUsers: 2, activeDesktopSessions: 1, activeMobileSessions: 0 }
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return baseFetch(input, init);
+    });
+
+    const firstRender = render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'الموبايل QR' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'الموبايل QR' }));
+    await waitFor(() => {
+      expect(screen.getByText('متابعة القضايا من الموبايل (QR Code)')).toBeInTheDocument();
+      expect(screen.getByAltText('QR الرابط الأونلاين للموبايل')).toBeInTheDocument();
+      expect(screen.getByAltText('QR شبكة المكتب الداخلية')).toBeInTheDocument();
+      expect(screen.getByText('https://sanad-test.trycloudflare.com/cases')).toBeInTheDocument();
+    });
+
+    const qrDialog = screen.getByRole('dialog');
+    fireEvent.click(within(qrDialog).getByRole('button', { name: 'سجل الجلسات' }));
+    await waitFor(() => {
+      expect(within(qrDialog).getByText('https://sanad-test.trycloudflare.com/hearings')).toBeInTheDocument();
+    });
+    firstRender.unmount();
+
+    // Test offline_grace_exceeded lock screen & online re-verify button
+    const lockedBase = mockFetchHandlers({ authenticated: true, licensed: false, configured: true, role: 'admin' });
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === '/api/license/status') {
+        return new Response(
+          JSON.stringify({
+            valid: false,
+            reason: 'offline_grace_exceeded',
+            machineId: 'TEST-1234-5678-ABCD',
+            expiresAt: '2027-12-31',
+            plan: 'PRO',
+            daysRemaining: 300,
+            onlineCheckUrl: 'https://vendor.sanad.test'
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url === '/api/license/check-online') {
+        return new Response(
+          JSON.stringify({
+            synced: true,
+            license: {
+              valid: true,
+              reason: 'valid',
+              machineId: 'TEST-1234-5678-ABCD',
+              expiresAt: '2027-12-31',
+              plan: 'PRO',
+              daysRemaining: 300
+            },
+            message: 'تم التحقق'
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return lockedBase(input, init);
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText(/لتجاوز المدة المسموح بها بدون إنترنت/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'إعادة التحقق من الاشتراك عبر الإنترنت الآن' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'إعادة التحقق من الاشتراك عبر الإنترنت الآن' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'الموبايل QR' })).toBeInTheDocument();
     });
   });
 });

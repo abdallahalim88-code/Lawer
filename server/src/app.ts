@@ -5,15 +5,19 @@ import os from 'node:os';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import {
+  hasUserPermission,
   isTrialPlan,
   TRIAL_PLAN_LIMITS,
   UPGRADE_CONTACT,
-  type LicenseStatus
+  type DemoUser,
+  type LicenseStatus,
+  type UserPermissionKey
 } from '../../shared/types.ts';
-import { clearBusinessDataAndResetCounters, seedDemoData } from './db/seed.ts';
+import { clearBusinessDataAndResetCounters, factoryResetForDistribution, seedDemoData } from './db/seed.ts';
 import { AccountsRepository } from './repositories/accountsRepo.ts';
 import { AdminWorksRepository } from './repositories/adminWorksRepo.ts';
 import { ArchiveRepository } from './repositories/archiveRepo.ts';
+import { BackupManager } from './repositories/backupManager.ts';
 import { CasesRepository } from './repositories/casesRepo.ts';
 import { ClientsRepository } from './repositories/clientsRepo.ts';
 import { DashboardRepository } from './repositories/dashboardRepo.ts';
@@ -22,7 +26,8 @@ import { AppError } from './repositories/helpers.ts';
 import { PoaRepository } from './repositories/poaRepo.ts';
 import { SettingsRepository } from './repositories/settingsRepo.ts';
 import { TasksRepository } from './repositories/tasksRepo.ts';
-import { UsersRepository } from './repositories/usersRepo.ts';
+import { TermsRepository } from './repositories/termsRepo.ts';
+import { UsersRepository, detectDeviceInfo } from './repositories/usersRepo.ts';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -75,6 +80,27 @@ const TRIAL_QUOTA_SPECS: Record<
   }
 };
 
+function requirePermission(
+  user: DemoUser,
+  permission: UserPermissionKey,
+  actionLabel: string
+): void {
+  if (!hasUserPermission(user, permission)) {
+    throw new AppError(
+      `ليس لديك صلاحية "${actionLabel}". يرجى مراجعة مدير المكتب لمنحك هذه الصلاحية.`,
+      403
+    );
+  }
+}
+
+function hasSearchFilters(url: URL, ignoredParams: string[] = []): boolean {
+  for (const [key, value] of url.searchParams.entries()) {
+    if (ignoredParams.includes(key)) continue;
+    if (value && value !== 'all') return true;
+  }
+  return false;
+}
+
 function enforceTrialQuota(
   db: DatabaseSync,
   licenseStatus: LicenseStatus,
@@ -107,6 +133,53 @@ export interface ApiResponsePayload {
 export interface RequestContext {
   sessionToken?: string;
   isHttps?: boolean;
+  userAgent?: string;
+  deviceId?: string;
+}
+
+function getLocalLanIp(): string {
+  const nics = os.networkInterfaces();
+  for (const entries of Object.values(nics)) {
+    for (const item of entries ?? []) {
+      if (item.family === 'IPv4' && !item.internal && !item.address.startsWith('169.254.')) {
+        return item.address;
+      }
+    }
+  }
+  return '127.0.0.1';
+}
+
+function enforceMaxUsersQuota(
+  db: DatabaseSync,
+  licenseStatus: LicenseStatus,
+  excludeUserId?: string
+): void {
+  const maxUsers = licenseStatus.maxUsers;
+  if (typeof maxUsers !== 'number' || !Number.isFinite(maxUsers) || maxUsers <= 0) {
+    return;
+  }
+  const count = excludeUserId
+    ? (
+        db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM users WHERE COALESCE(is_hidden, 0) = 0 AND is_active = 1 AND role != 'maintenance' AND id != ?"
+          )
+          .get(excludeUserId) as { count: number }
+      ).count
+    : (
+        db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM users WHERE COALESCE(is_hidden, 0) = 0 AND is_active = 1 AND role != 'maintenance'"
+          )
+          .get() as { count: number }
+      ).count;
+
+  if (count >= maxUsers) {
+    throw new AppError(
+      `تم الوصول للحد الأقصى للمستخدمين النشطين ضمن اشتراك هذا المكتب (${maxUsers} مستخدم). يرجى التواصل مع المطور (${UPGRADE_CONTACT.name} - ${UPGRADE_CONTACT.phone}) لزيادة عدد المستخدمين.`,
+      403
+    );
+  }
 }
 
 function parseSessionTokenFromHeaders(req: http.IncomingMessage): string {
@@ -236,7 +309,10 @@ function tryServeStatic(res: http.ServerResponse, staticDir: string, pathname: s
   return true;
 }
 
-export function createApiRouter(db: DatabaseSync) {
+export function createApiRouter(
+  db: DatabaseSync,
+  options?: { backupDir?: string; port?: number; tunnelUrlFile?: string }
+) {
   const clientsRepo = new ClientsRepository(db);
   const casesRepo = new CasesRepository(db);
   const hearingsRepo = new HearingsRepository(db);
@@ -248,6 +324,21 @@ export function createApiRouter(db: DatabaseSync) {
   const adminWorksRepo = new AdminWorksRepository(db);
   const accountsRepo = new AccountsRepository(db);
   const settingsRepo = new SettingsRepository(db);
+  const termsRepo = new TermsRepository(db);
+  const backupManager = new BackupManager(
+    db,
+    options?.backupDir || path.join(os.tmpdir(), 'sanad-office-backups')
+  );
+
+  function readTunnelUrl(): string {
+    const file = options?.tunnelUrlFile?.trim();
+    if (!file || !fs.existsSync(file)) return '';
+    try {
+      return fs.readFileSync(file, 'utf8').trim();
+    } catch {
+      return '';
+    }
+  }
 
   return function dispatch(
     method: string,
@@ -302,7 +393,16 @@ export function createApiRouter(db: DatabaseSync) {
       if (method === 'POST' && pathname === '/api/auth/login') {
         const username = typeof body.username === 'string' ? body.username : '';
         const password = typeof body.password === 'string' ? body.password : '';
-        const result = usersRepo.authenticate(username, password);
+        const lic = settingsRepo.getLicenseStatus();
+        const detected = detectDeviceInfo(context.userAgent);
+        const bodyDeviceId = typeof body.deviceId === 'string' ? body.deviceId.trim() : '';
+        const result = usersRepo.authenticate(username, password, {
+          deviceType: detected.deviceType,
+          deviceLabel: detected.deviceLabel,
+          deviceId: context.deviceId?.trim() || bodyDeviceId || undefined,
+          maxDesktopDevices: lic.valid ? (lic.maxDesktopDevices ?? null) : null,
+          maxMobileDevices: lic.valid ? (lic.maxMobileDevices ?? null) : null
+        });
         return {
           statusCode: 200,
           data: { authenticated: true, user: result.user, token: result.token },
@@ -359,6 +459,13 @@ export function createApiRouter(db: DatabaseSync) {
         return { statusCode: 200, data: settingsRepo.updateBranding(body as never) };
       }
 
+      if (method === 'PUT' && pathname === '/api/settings/theme') {
+        if (currentUser.role !== 'admin' && currentUser.role !== 'maintenance') {
+          throw new AppError('تغيير ثيم المكتب الافتراضي مخصص لمدير المكتب أو مهندس الصيانة فقط', 403);
+        }
+        return { statusCode: 200, data: settingsRepo.updateTheme(String(body.themeId ?? '')) };
+      }
+
       // Hidden Maintenance Console Endpoints (Maintenance Admin Only)
       if (method === 'POST' && pathname === '/api/license/revoke') {
         if (currentUser.role !== 'maintenance') {
@@ -379,7 +486,58 @@ export function createApiRouter(db: DatabaseSync) {
           throw new AppError('استيراد النسخة الاحتياطية مخصص لحساب الصيانة فقط', 403);
         }
         const base64Data = typeof body.base64Data === 'string' ? body.base64Data : '';
-        return { statusCode: 200, data: settingsRepo.restoreDatabaseFromBase64(base64Data) };
+        return { statusCode: 200, data: settingsRepo.restoreDatabaseFromBase64(base64Data, context.sessionToken) };
+      }
+
+      if (method === 'POST' && pathname === '/api/maintenance/factory-reset') {
+        if (currentUser.role !== 'maintenance') {
+          throw new AppError('تصفير النظام للتسليم مخصص لحساب الصيانة فقط', 403);
+        }
+        factoryResetForDistribution(db, { resetTerms: Boolean(body.resetTerms) });
+        return {
+          statusCode: 200,
+          data: {
+            ok: true,
+            message: 'تم تصفير النظام بالكامل (صفر بيانات) وتجهيزه للتسليم لعميل جديد بنجاح',
+            branding: settingsRepo.getBranding(),
+            license: settingsRepo.getLicenseStatus(),
+            health: settingsRepo.checkDatabaseIntegrity()
+          }
+        };
+      }
+
+      // Dynamic Lookup Terms (Read for any authenticated user; Write for Maintenance Engineer only)
+      if (method === 'GET' && pathname === '/api/terms') {
+        return { statusCode: 200, data: termsRepo.getAll() };
+      }
+
+      if (method === 'POST' && pathname === '/api/maintenance/terms') {
+        if (currentUser.role !== 'maintenance') {
+          throw new AppError('إدارة المصطلحات والقوائم مخصصة لحساب مهندس البرمجة والصيانة فقط', 403);
+        }
+        return { statusCode: 201, data: termsRepo.create(body as never) };
+      }
+
+      if (method === 'POST' && pathname === '/api/maintenance/terms/reset') {
+        if (currentUser.role !== 'maintenance') {
+          throw new AppError('إدارة المصطلحات والقوائم مخصصة لحساب مهندس البرمجة والصيانة فقط', 403);
+        }
+        return { statusCode: 200, data: termsRepo.resetDefaults() };
+      }
+
+      const termMatch = pathname.match(/^\/api\/maintenance\/terms\/([^/]+)$/);
+      if (termMatch) {
+        if (currentUser.role !== 'maintenance') {
+          throw new AppError('إدارة المصطلحات والقوائم مخصصة لحساب مهندس البرمجة والصيانة فقط', 403);
+        }
+        const termId = decodeURIComponent(termMatch[1]);
+        if (method === 'PUT') {
+          return { statusCode: 200, data: termsRepo.update(termId, body as never) };
+        }
+        if (method === 'DELETE') {
+          termsRepo.delete(termId);
+          return { statusCode: 200, data: { ok: true } };
+        }
       }
 
       if (method === 'POST' && pathname === '/api/auth/change-password') {
@@ -415,21 +573,85 @@ export function createApiRouter(db: DatabaseSync) {
         }
       }
 
-      // System Clear Demo Data & Reset Counters (Admin only)
+      // Auto-Backups List, Instant Snapshot, Download, and Restore
+      if (pathname === '/api/system/backups') {
+        if (currentUser.role !== 'admin' && currentUser.role !== 'maintenance') {
+          throw new AppError('إدارة النسخ الاحتياطية مخصصة لمدير المكتب أو مهندس الصيانة فقط', 403);
+        }
+        if (method === 'GET') {
+          return {
+            statusCode: 200,
+            data: {
+              directory: backupManager.getDirectory(),
+              items: backupManager.listBackups()
+            }
+          };
+        }
+        if (method === 'POST') {
+          const created = backupManager.createBackup('manual');
+          return {
+            statusCode: 201,
+            data: {
+              ok: true,
+              message: `تم حفظ نسخة احتياطية فورية (${created.filename}) بنجاح`,
+              created,
+              items: backupManager.listBackups()
+            }
+          };
+        }
+      }
+
+      const savedBackupDownloadMatch = pathname.match(/^\/api\/system\/backups\/([^/]+)$/);
+      if (savedBackupDownloadMatch && method === 'GET') {
+        if (currentUser.role !== 'admin' && currentUser.role !== 'maintenance') {
+          throw new AppError('تحميل النسخة الاحتياطية مخصص لمدير المكتب أو مهندس الصيانة فقط', 403);
+        }
+        const filename = decodeURIComponent(savedBackupDownloadMatch[1]);
+        const buffer = backupManager.readBackupFile(filename);
+        return {
+          statusCode: 200,
+          data: null,
+          binary: {
+            buffer,
+            contentType: 'application/x-sqlite3',
+            filename
+          }
+        };
+      }
+
+      const savedBackupRestoreMatch = pathname.match(/^\/api\/maintenance\/backups\/([^/]+)\/restore$/);
+      if (savedBackupRestoreMatch && method === 'POST') {
+        if (currentUser.role !== 'maintenance') {
+          throw new AppError('استعادة النسخة الاحتياطية مخصصة لحساب الصيانة فقط', 403);
+        }
+        const filename = decodeURIComponent(savedBackupRestoreMatch[1]);
+        const buffer = backupManager.readBackupFile(filename);
+        const res = settingsRepo.restoreDatabaseFromBase64(buffer.toString('base64'), context.sessionToken);
+        return {
+          statusCode: 200,
+          data: {
+            ok: res.ok,
+            message: res.message,
+            health: settingsRepo.checkDatabaseIntegrity()
+          }
+        };
+      }
+
+      // System Clear Demo Data & Reset Counters (Maintenance Engineer ONLY)
       if (method === 'POST' && pathname === '/api/system/clear-demo') {
-        if (currentUser.role !== 'admin') {
-          throw new AppError('هذه العملية مخصصة لمدير المكتب فقط', 403);
+        if (currentUser.role !== 'maintenance') {
+          throw new AppError('تفريغ البيانات وتصفير العداد مخصص لحساب مهندس الصيانة فقط', 403);
         }
         clearBusinessDataAndResetCounters(db);
         return {
           statusCode: 200,
-          data: { ok: true, message: 'تم تفريغ البيانات التجريبية وتصفير العداد ليبدأ التسلسل من (1) بنجاح' }
+          data: { ok: true, message: 'تم تفريغ البيانات وتصفير العداد ليبدأ التسلسل من (1) بنجاح' }
         };
       }
 
       if (method === 'POST' && pathname === '/api/demo/reset') {
-        if (currentUser.role !== 'admin') {
-          throw new AppError('هذه العملية مخصصة لمدير المكتب فقط', 403);
+        if (currentUser.role !== 'maintenance') {
+          throw new AppError('إعادة تعيين البيانات مخصصة لحساب مهندس الصيانة فقط', 403);
         }
         seedDemoData(db, true);
         return { statusCode: 200, data: { ok: true, message: 'تمت إعادة تعيين البيانات التجريبية بنجاح' } };
@@ -441,6 +663,7 @@ export function createApiRouter(db: DatabaseSync) {
       }
 
       if (method === 'GET' && pathname === '/api/search') {
+        requirePermission(currentUser, 'canSearch', 'البحث');
         const q = url.searchParams.get('q') ?? '';
         return { statusCode: 200, data: dashboardRepo.globalSearch(q) };
       }
@@ -448,12 +671,108 @@ export function createApiRouter(db: DatabaseSync) {
       // Clients
       if (pathname === '/api/clients') {
         if (method === 'GET') {
+          if (hasSearchFilters(url)) {
+            requirePermission(currentUser, 'canSearch', 'البحث');
+          }
           return { statusCode: 200, data: clientsRepo.list(url.searchParams.get('search') ?? undefined) };
         }
         if (method === 'POST') {
+          requirePermission(currentUser, 'canAdd', 'الإضافة');
           enforceTrialQuota(db, licenseStatus, 'clients');
           return { statusCode: 201, data: clientsRepo.create(body as never) };
         }
+      }
+
+      // Office Overview Report (All Clients & All Cases)
+      if (method === 'GET' && pathname === '/api/reports/overview') {
+        requirePermission(currentUser, 'canPrint', 'الطباعة والتقارير');
+        const allClients = clientsRepo.list();
+        const allCases = casesRepo.list();
+        const allPoas = poaRepo.list();
+        const allAdminWorks = adminWorksRepo.list();
+        const accountsData = accountsRepo.listWithSummary();
+        const allDocuments = archiveRepo.listDocuments();
+
+        const poaCountByClient = new Map<string, number>();
+        for (const p of allPoas) {
+          if (p.clientId) {
+            poaCountByClient.set(p.clientId, (poaCountByClient.get(p.clientId) ?? 0) + 1);
+          }
+        }
+
+        const feesByClient = new Map<string, { agreed: number; collected: number }>();
+        for (const entry of accountsData.entries) {
+          if (!entry.clientId) continue;
+          const cur = feesByClient.get(entry.clientId) ?? { agreed: 0, collected: 0 };
+          if (entry.entryType === 'fee_agreement') cur.agreed += entry.amount;
+          if (entry.entryType === 'payment_received') cur.collected += entry.amount;
+          feesByClient.set(entry.clientId, cur);
+        }
+
+        const clientRows = allClients.map((client) => {
+          const fees = feesByClient.get(client.id) ?? { agreed: 0, collected: 0 };
+          return {
+            ...client,
+            poasCount: poaCountByClient.get(client.id) ?? 0,
+            totalFeesAgreed: fees.agreed,
+            totalCollected: fees.collected,
+            remainingFees: Math.max(0, fees.agreed - fees.collected)
+          };
+        });
+
+        return {
+          statusCode: 200,
+          data: {
+            generatedAt: new Date().toISOString(),
+            stats: {
+              totalClients: allClients.length,
+              totalCases: allCases.length,
+              openCases: allCases.filter((c) => c.status === 'open').length,
+              pendingCases: allCases.filter((c) => c.status === 'pending').length,
+              closedCases: allCases.filter((c) => c.status === 'closed').length,
+              totalPoas: allPoas.length,
+              totalAdminWorks: allAdminWorks.length,
+              totalDocuments: allDocuments.length,
+              totalFeesAgreed: accountsData.summary.totalFeesAgreed,
+              totalCollected: accountsData.summary.totalCollected,
+              remainingFees: accountsData.summary.remainingFees
+            },
+            clients: clientRows,
+            cases: allCases
+          }
+        };
+      }
+
+      // Single Client Full Report
+      const clientReportMatch = pathname.match(/^\/api\/clients\/([^/]+)\/report$/);
+      if (clientReportMatch && method === 'GET') {
+        requirePermission(currentUser, 'canPrint', 'الطباعة والتقارير');
+        const id = decodeURIComponent(clientReportMatch[1]);
+        const client = clientsRepo.getById(id);
+        if (!client) throw new AppError('العميل غير موجود', 404);
+        const clientCases = casesRepo.list({ clientId: id });
+        const caseIds = new Set(clientCases.map((c) => c.id));
+        const clientHearings = hearingsRepo.list({}).filter((h) => caseIds.has(h.caseId));
+        const clientPoas = poaRepo.list({ clientId: id });
+        const clientAdminWorks = adminWorksRepo
+          .list({})
+          .filter((w) => w.clientId === id || (w.caseId ? caseIds.has(w.caseId) : false));
+        const clientAccounts = accountsRepo.listWithSummary({ clientId: id });
+        const clientDocuments = archiveRepo.listDocuments({ clientId: id });
+        return {
+          statusCode: 200,
+          data: {
+            client,
+            cases: clientCases,
+            hearings: clientHearings,
+            poas: clientPoas,
+            adminWorks: clientAdminWorks,
+            accountEntries: clientAccounts.entries,
+            accountsSummary: clientAccounts.summary,
+            documents: clientDocuments,
+            generatedAt: new Date().toISOString()
+          }
+        };
       }
 
       const clientMatch = pathname.match(/^\/api\/clients\/([^/]+)$/);
@@ -465,9 +784,11 @@ export function createApiRouter(db: DatabaseSync) {
           return { statusCode: 200, data: client };
         }
         if (method === 'PUT') {
+          requirePermission(currentUser, 'canEdit', 'التحرير والتعديل');
           return { statusCode: 200, data: clientsRepo.update(id, body as never) };
         }
         if (method === 'DELETE') {
+          requirePermission(currentUser, 'canDelete', 'الحذف');
           clientsRepo.delete(id);
           return { statusCode: 200, data: { ok: true } };
         }
@@ -480,6 +801,9 @@ export function createApiRouter(db: DatabaseSync) {
 
       if (pathname === '/api/cases') {
         if (method === 'GET') {
+          if (hasSearchFilters(url, ['clientId'])) {
+            requirePermission(currentUser, 'canSearch', 'البحث');
+          }
           return {
             statusCode: 200,
             data: casesRepo.list({
@@ -498,6 +822,7 @@ export function createApiRouter(db: DatabaseSync) {
           };
         }
         if (method === 'POST') {
+          requirePermission(currentUser, 'canAdd', 'الإضافة');
           enforceTrialQuota(db, licenseStatus, 'cases');
           return { statusCode: 201, data: casesRepo.create(body as never) };
         }
@@ -505,6 +830,7 @@ export function createApiRouter(db: DatabaseSync) {
 
       const caseTimelineMatch = pathname.match(/^\/api\/cases\/([^/]+)\/timeline$/);
       if (caseTimelineMatch && method === 'POST') {
+        requirePermission(currentUser, 'canAdd', 'الإضافة');
         const id = decodeURIComponent(caseTimelineMatch[1]);
         return { statusCode: 201, data: casesRepo.addTimelineEntry(id, body as never) };
       }
@@ -518,9 +844,11 @@ export function createApiRouter(db: DatabaseSync) {
           return { statusCode: 200, data: detail };
         }
         if (method === 'PUT') {
+          requirePermission(currentUser, 'canEdit', 'التحرير والتعديل');
           return { statusCode: 200, data: casesRepo.update(id, body as never) };
         }
         if (method === 'DELETE') {
+          requirePermission(currentUser, 'canDelete', 'الحذف');
           casesRepo.delete(id);
           return { statusCode: 200, data: { ok: true } };
         }
@@ -529,6 +857,9 @@ export function createApiRouter(db: DatabaseSync) {
       // Hearings
       if (pathname === '/api/hearings') {
         if (method === 'GET') {
+          if (hasSearchFilters(url, ['caseId'])) {
+            requirePermission(currentUser, 'canSearch', 'البحث');
+          }
           const timeFilter = (url.searchParams.get('timeFilter') ?? 'all') as 'all' | 'upcoming' | 'past';
           return {
             statusCode: 200,
@@ -540,6 +871,7 @@ export function createApiRouter(db: DatabaseSync) {
           };
         }
         if (method === 'POST') {
+          requirePermission(currentUser, 'canAdd', 'الإضافة');
           return { statusCode: 201, data: hearingsRepo.create(body as never) };
         }
       }
@@ -548,9 +880,11 @@ export function createApiRouter(db: DatabaseSync) {
       if (hearingMatch) {
         const id = decodeURIComponent(hearingMatch[1]);
         if (method === 'PUT') {
+          requirePermission(currentUser, 'canEdit', 'التحرير والتعديل');
           return { statusCode: 200, data: hearingsRepo.update(id, body as never) };
         }
         if (method === 'DELETE') {
+          requirePermission(currentUser, 'canDelete', 'الحذف');
           hearingsRepo.delete(id);
           return { statusCode: 200, data: { ok: true } };
         }
@@ -559,6 +893,9 @@ export function createApiRouter(db: DatabaseSync) {
       // Tasks
       if (pathname === '/api/tasks') {
         if (method === 'GET') {
+          if (hasSearchFilters(url, ['caseId'])) {
+            requirePermission(currentUser, 'canSearch', 'البحث');
+          }
           return {
             statusCode: 200,
             data: tasksRepo.list({
@@ -571,6 +908,7 @@ export function createApiRouter(db: DatabaseSync) {
           };
         }
         if (method === 'POST') {
+          requirePermission(currentUser, 'canAdd', 'الإضافة');
           return { statusCode: 201, data: tasksRepo.create(body as never) };
         }
       }
@@ -579,9 +917,11 @@ export function createApiRouter(db: DatabaseSync) {
       if (taskMatch) {
         const id = decodeURIComponent(taskMatch[1]);
         if (method === 'PUT') {
+          requirePermission(currentUser, 'canEdit', 'التحرير والتعديل');
           return { statusCode: 200, data: tasksRepo.update(id, body as never) };
         }
         if (method === 'DELETE') {
+          requirePermission(currentUser, 'canDelete', 'الحذف');
           tasksRepo.delete(id);
           return { statusCode: 200, data: { ok: true } };
         }
@@ -593,45 +933,54 @@ export function createApiRouter(db: DatabaseSync) {
       }
 
       if (pathname === '/api/archive/cabinets' && method === 'POST') {
+        requirePermission(currentUser, 'canAdd', 'الإضافة');
         return { statusCode: 201, data: archiveRepo.createCabinet(body as never) };
       }
       const cabinetMatch = pathname.match(/^\/api\/archive\/cabinets\/([^/]+)$/);
       if (cabinetMatch) {
         const id = decodeURIComponent(cabinetMatch[1]);
         if (method === 'PUT') {
+          requirePermission(currentUser, 'canEdit', 'التحرير والتعديل');
           return { statusCode: 200, data: archiveRepo.updateCabinet(id, body as never) };
         }
         if (method === 'DELETE') {
+          requirePermission(currentUser, 'canDelete', 'الحذف');
           archiveRepo.deleteCabinet(id);
           return { statusCode: 200, data: { ok: true } };
         }
       }
 
       if (pathname === '/api/archive/drawers' && method === 'POST') {
+        requirePermission(currentUser, 'canAdd', 'الإضافة');
         return { statusCode: 201, data: archiveRepo.createDrawer(body as never) };
       }
       const drawerMatch = pathname.match(/^\/api\/archive\/drawers\/([^/]+)$/);
       if (drawerMatch) {
         const id = decodeURIComponent(drawerMatch[1]);
         if (method === 'PUT') {
+          requirePermission(currentUser, 'canEdit', 'التحرير والتعديل');
           return { statusCode: 200, data: archiveRepo.updateDrawer(id, body as never) };
         }
         if (method === 'DELETE') {
+          requirePermission(currentUser, 'canDelete', 'الحذف');
           archiveRepo.deleteDrawer(id);
           return { statusCode: 200, data: { ok: true } };
         }
       }
 
       if (pathname === '/api/archive/folders' && method === 'POST') {
+        requirePermission(currentUser, 'canAdd', 'الإضافة');
         return { statusCode: 201, data: archiveRepo.createFolder(body as never) };
       }
       const folderMatch = pathname.match(/^\/api\/archive\/folders\/([^/]+)$/);
       if (folderMatch) {
         const id = decodeURIComponent(folderMatch[1]);
         if (method === 'PUT') {
+          requirePermission(currentUser, 'canEdit', 'التحرير والتعديل');
           return { statusCode: 200, data: archiveRepo.updateFolder(id, body as never) };
         }
         if (method === 'DELETE') {
+          requirePermission(currentUser, 'canDelete', 'الحذف');
           archiveRepo.deleteFolder(id);
           return { statusCode: 200, data: { ok: true } };
         }
@@ -640,6 +989,9 @@ export function createApiRouter(db: DatabaseSync) {
       // Documents
       if (pathname === '/api/documents') {
         if (method === 'GET') {
+          if (hasSearchFilters(url, ['caseId', 'clientId', 'folderId', 'drawerId'])) {
+            requirePermission(currentUser, 'canSearch', 'البحث');
+          }
           return {
             statusCode: 200,
             data: archiveRepo.listDocuments({
@@ -655,6 +1007,7 @@ export function createApiRouter(db: DatabaseSync) {
           };
         }
         if (method === 'POST') {
+          requirePermission(currentUser, 'canAdd', 'الإضافة');
           return { statusCode: 201, data: archiveRepo.createDocument(body as never) };
         }
       }
@@ -663,9 +1016,11 @@ export function createApiRouter(db: DatabaseSync) {
       if (documentMatch) {
         const id = decodeURIComponent(documentMatch[1]);
         if (method === 'PUT') {
+          requirePermission(currentUser, 'canEdit', 'التحرير والتعديل');
           return { statusCode: 200, data: archiveRepo.updateDocument(id, body as never) };
         }
         if (method === 'DELETE') {
+          requirePermission(currentUser, 'canDelete', 'الحذف');
           archiveRepo.deleteDocument(id);
           return { statusCode: 200, data: { ok: true } };
         }
@@ -678,6 +1033,9 @@ export function createApiRouter(db: DatabaseSync) {
 
       if (pathname === '/api/poa') {
         if (method === 'GET') {
+          if (hasSearchFilters(url, ['clientId'])) {
+            requirePermission(currentUser, 'canSearch', 'البحث');
+          }
           return {
             statusCode: 200,
             data: poaRepo.list({
@@ -693,6 +1051,7 @@ export function createApiRouter(db: DatabaseSync) {
           };
         }
         if (method === 'POST') {
+          requirePermission(currentUser, 'canAdd', 'الإضافة');
           enforceTrialQuota(db, licenseStatus, 'poas');
           return { statusCode: 201, data: poaRepo.create(body as never) };
         }
@@ -707,9 +1066,11 @@ export function createApiRouter(db: DatabaseSync) {
           return { statusCode: 200, data: poa };
         }
         if (method === 'PUT') {
+          requirePermission(currentUser, 'canEdit', 'التحرير والتعديل');
           return { statusCode: 200, data: poaRepo.update(id, body as never) };
         }
         if (method === 'DELETE') {
+          requirePermission(currentUser, 'canDelete', 'الحذف');
           poaRepo.delete(id);
           return { statusCode: 200, data: { ok: true } };
         }
@@ -722,6 +1083,9 @@ export function createApiRouter(db: DatabaseSync) {
 
       if (pathname === '/api/admin-works') {
         if (method === 'GET') {
+          if (hasSearchFilters(url)) {
+            requirePermission(currentUser, 'canSearch', 'البحث');
+          }
           return {
             statusCode: 200,
             data: adminWorksRepo.list({
@@ -736,6 +1100,7 @@ export function createApiRouter(db: DatabaseSync) {
           };
         }
         if (method === 'POST') {
+          requirePermission(currentUser, 'canAdd', 'الإضافة');
           enforceTrialQuota(db, licenseStatus, 'adminWorks');
           return { statusCode: 201, data: adminWorksRepo.create(body as never) };
         }
@@ -750,9 +1115,11 @@ export function createApiRouter(db: DatabaseSync) {
           return { statusCode: 200, data: item };
         }
         if (method === 'PUT') {
+          requirePermission(currentUser, 'canEdit', 'التحرير والتعديل');
           return { statusCode: 200, data: adminWorksRepo.update(id, body as never) };
         }
         if (method === 'DELETE') {
+          requirePermission(currentUser, 'canDelete', 'الحذف');
           adminWorksRepo.delete(id);
           return { statusCode: 200, data: { ok: true } };
         }
@@ -761,6 +1128,9 @@ export function createApiRouter(db: DatabaseSync) {
       // Accounts (الحسابات)
       if (pathname === '/api/accounts') {
         if (method === 'GET') {
+          if (hasSearchFilters(url, ['clientId', 'caseId'])) {
+            requirePermission(currentUser, 'canSearch', 'البحث');
+          }
           return {
             statusCode: 200,
             data: accountsRepo.listWithSummary({
@@ -774,6 +1144,7 @@ export function createApiRouter(db: DatabaseSync) {
           };
         }
         if (method === 'POST') {
+          requirePermission(currentUser, 'canAdd', 'الإضافة');
           return { statusCode: 201, data: accountsRepo.create(body as never) };
         }
       }
@@ -782,24 +1153,93 @@ export function createApiRouter(db: DatabaseSync) {
       if (accountMatch) {
         const id = decodeURIComponent(accountMatch[1]);
         if (method === 'PUT') {
+          requirePermission(currentUser, 'canEdit', 'التحرير والتعديل');
           return { statusCode: 200, data: accountsRepo.update(id, body as never) };
         }
         if (method === 'DELETE') {
+          requirePermission(currentUser, 'canDelete', 'الحذف');
           accountsRepo.delete(id);
           return { statusCode: 200, data: { ok: true } };
         }
       }
 
-      // Users & Roles
+      // System Access Info & Mobile QR
+      if (method === 'GET' && pathname === '/api/system/access-info') {
+        const activePort = options?.port || Number(process.env.PORT || 3001) || 3001;
+        const lanIp = getLocalLanIp();
+        return {
+          statusCode: 200,
+          data: {
+            lanUrl: `http://${lanIp}:${activePort}`,
+            localUrl: `http://127.0.0.1:${activePort}`,
+            tunnelUrl: readTunnelUrl(),
+            activePort,
+            limits: {
+              maxUsers: licenseStatus.maxUsers ?? null,
+              maxDesktopDevices: licenseStatus.maxDesktopDevices ?? null,
+              maxMobileDevices: licenseStatus.maxMobileDevices ?? null,
+              maxOfflineDays: licenseStatus.maxOfflineDays ?? null
+            },
+            usage: usersRepo.getUsageCounts()
+          }
+        };
+      }
+
+      // Active Devices & Sessions Management (Admin or Maintenance)
+      if (method === 'GET' && pathname === '/api/sessions') {
+        if (currentUser.role !== 'admin' && currentUser.role !== 'maintenance') {
+          throw new AppError('عرض الأجهزة المتصلة مخصص لمدير المكتب أو مهندس الصيانة فقط', 403);
+        }
+        return {
+          statusCode: 200,
+          data: {
+            items: usersRepo.listActiveSessions(context.sessionToken),
+            limits: {
+              maxUsers: licenseStatus.maxUsers ?? null,
+              maxDesktopDevices: licenseStatus.maxDesktopDevices ?? null,
+              maxMobileDevices: licenseStatus.maxMobileDevices ?? null,
+              maxOfflineDays: licenseStatus.maxOfflineDays ?? null
+            },
+            usage: usersRepo.getUsageCounts()
+          }
+        };
+      }
+
+      const sessionMatch = pathname.match(/^\/api\/sessions\/([^/]+)$/);
+      if (sessionMatch && method === 'DELETE') {
+        if (currentUser.role !== 'admin' && currentUser.role !== 'maintenance') {
+          throw new AppError('إنهاء الجلسات مخصص لمدير المكتب أو مهندس الصيانة فقط', 403);
+        }
+        usersRepo.revokeSessionById(decodeURIComponent(sessionMatch[1]));
+        return { statusCode: 200, data: { ok: true, message: 'تم إنهاء جلسة الجهاز بنجاح' } };
+      }
+
+      // Maintenance Quick User Activation / Suspension
+      const maintToggleUserMatch = pathname.match(/^\/api\/maintenance\/users\/([^/]+)\/toggle-active$/);
+      if (maintToggleUserMatch && method === 'POST') {
+        if (currentUser.role !== 'maintenance') {
+          throw new AppError('تفعيل وإيقاف الحسابات من لوحة الصيانة مخصص لمهندس الصيانة فقط', 403);
+        }
+        const id = decodeURIComponent(maintToggleUserMatch[1]);
+        const updated = usersRepo.setActiveStatus(id, Boolean(body.isActive), { byMaintenance: true });
+        return { statusCode: 200, data: updated };
+      }
+
+      // Users & Roles (Admin or Maintenance Engineer)
       if (pathname === '/api/users') {
         if (method === 'GET') {
           return { statusCode: 200, data: usersRepo.list() };
         }
         if (method === 'POST') {
-          if (currentUser.role !== 'admin') {
-            throw new AppError('إدارة المستخدمين مخصصة لمدير المكتب فقط', 403);
+          if (currentUser.role !== 'admin' && currentUser.role !== 'maintenance') {
+            throw new AppError('إدارة المستخدمين مخصصة لمدير المكتب أو مهندس الصيانة فقط', 403);
           }
-          enforceTrialQuota(db, licenseStatus, 'users');
+          if (currentUser.role !== 'maintenance') {
+            enforceTrialQuota(db, licenseStatus, 'users');
+            if (body.isActive !== false) {
+              enforceMaxUsersQuota(db, licenseStatus);
+            }
+          }
           return { statusCode: 201, data: usersRepo.create(body as never) };
         }
       }
@@ -807,17 +1247,21 @@ export function createApiRouter(db: DatabaseSync) {
       const userMatch = pathname.match(/^\/api\/users\/([^/]+)$/);
       if (userMatch) {
         const id = decodeURIComponent(userMatch[1]);
+        const byMaintenance = currentUser.role === 'maintenance';
         if (method === 'PUT') {
-          if (currentUser.role !== 'admin') {
-            throw new AppError('إدارة المستخدمين مخصصة لمدير المكتب فقط', 403);
+          if (currentUser.role !== 'admin' && !byMaintenance) {
+            throw new AppError('إدارة المستخدمين مخصصة لمدير المكتب أو مهندس الصيانة فقط', 403);
           }
-          return { statusCode: 200, data: usersRepo.update(id, body as never) };
+          if (!byMaintenance && body.isActive !== false) {
+            enforceMaxUsersQuota(db, licenseStatus, id);
+          }
+          return { statusCode: 200, data: usersRepo.update(id, body as never, { byMaintenance }) };
         }
         if (method === 'DELETE') {
-          if (currentUser.role !== 'admin') {
-            throw new AppError('إدارة المستخدمين مخصصة لمدير المكتب فقط', 403);
+          if (currentUser.role !== 'admin' && !byMaintenance) {
+            throw new AppError('إدارة المستخدمين مخصصة لمدير المكتب أو مهندس الصيانة فقط', 403);
           }
-          usersRepo.delete(id);
+          usersRepo.delete(id, { byMaintenance });
           return { statusCode: 200, data: { ok: true } };
         }
       }
@@ -833,8 +1277,16 @@ export function createApiRouter(db: DatabaseSync) {
   };
 }
 
-export function createAppServer(db: DatabaseSync, options?: { staticDir?: string }): http.Server {
-  const dispatch = createApiRouter(db);
+export function createAppServer(
+  db: DatabaseSync,
+  options?: { staticDir?: string; backupDir?: string; port?: number; tunnelUrlFile?: string }
+): http.Server {
+  const settingsRepo = new SettingsRepository(db);
+  const dispatch = createApiRouter(db, {
+    backupDir: options?.backupDir,
+    port: options?.port,
+    tunnelUrlFile: options?.tunnelUrlFile
+  });
 
   return http.createServer(async (req, res) => {
     const method = req.method ?? 'GET';
@@ -850,6 +1302,16 @@ export function createAppServer(db: DatabaseSync, options?: { staticDir?: string
         return;
       }
 
+      if (method === 'POST' && pathname === '/api/license/check-online') {
+        const syncResult = await settingsRepo.syncOnlineLicenseLease();
+        sendJson(res, 200, {
+          synced: syncResult.synced,
+          license: syncResult.status,
+          message: syncResult.message
+        });
+        return;
+      }
+
       const maxBodyBytes =
         pathname === '/api/maintenance/restore'
           ? 45 * 1024 * 1024
@@ -859,7 +1321,21 @@ export function createAppServer(db: DatabaseSync, options?: { staticDir?: string
       const body = method === 'POST' || method === 'PUT' || method === 'PATCH' ? await readJsonBody(req, maxBodyBytes) : {};
       const sessionToken = parseSessionTokenFromHeaders(req);
       const isHttps = req.headers['x-forwarded-proto'] === 'https';
-      const result = dispatch(method, req.url ?? '/', body, { sessionToken, isHttps });
+      const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
+      const deviceIdHeader =
+        typeof req.headers['x-sanad-device-id'] === 'string' ? req.headers['x-sanad-device-id'] : '';
+      const result = dispatch(method, req.url ?? '/', body, {
+        sessionToken,
+        isHttps,
+        userAgent,
+        deviceId: deviceIdHeader
+      });
+
+      // Trigger best-effort background online check immediately after activation
+      if (method === 'POST' && pathname === '/api/license/activate' && result.statusCode === 200) {
+        void settingsRepo.syncOnlineLicenseLease().catch(() => undefined);
+      }
+
       if (result.binary) {
         sendBinary(res, result.statusCode, result.binary, result.cookies);
       } else {

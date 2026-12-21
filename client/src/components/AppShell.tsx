@@ -4,8 +4,10 @@ import {
   Briefcase,
   Calculator,
   CalendarClock,
+  Check,
   CheckSquare,
   ClipboardList,
+  FileBarChart2,
   FileSignature,
   FolderArchive,
   Home,
@@ -13,6 +15,8 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Palette,
+  QrCode,
   Search,
   Settings,
   ShieldAlert,
@@ -20,25 +24,32 @@ import {
   X
 } from 'lucide-react';
 import {
+  APP_THEMES,
   DEVELOPER_CREDIT,
+  hasUserPermission,
   isTrialPlan,
   TRIAL_PLAN_LIMITS,
   UPGRADE_CONTACT,
   USER_ROLE_LABELS,
+  type AppThemeId,
   type DemoUser,
   type LicenseStatus,
   type OfficeBranding
 } from '@shared/types';
 import { AboutModal } from './AboutModal';
 import { GlobalSearchBar } from './GlobalSearchBar';
+import { MobileQrModal } from './MobileQrModal';
 import { OfficeLogo } from './OfficeLogo';
 import { SanadLogo } from './SanadLogo';
+import { useToast } from './ToastProvider';
 
 interface AppShellProps {
   currentPath: string;
   onNavigate: (path: string) => void;
   currentUser: DemoUser;
   branding: OfficeBranding;
+  activeThemeId: AppThemeId;
+  onSelectTheme: (themeId: AppThemeId) => void;
   licenseStatus: LicenseStatus | null;
   onLogout: () => void;
   children: React.ReactNode;
@@ -51,6 +62,7 @@ const NAV_ITEMS = [
   { path: '/poa', label: 'بيانات التوكيلات', icon: FileSignature, section: 'المكتب' },
   { path: '/clients', label: 'بيانات العملاء', icon: Users, section: 'المكتب' },
   { path: '/accounts', label: 'الحسابات', icon: Calculator, section: 'المكتب' },
+  { path: '/reports', label: 'التقارير والطباعة', icon: FileBarChart2, section: 'المكتب' },
   { path: '/search', label: 'البحث السريع', icon: Search, section: 'المكتب' },
   { path: '/dashboard', label: 'لوحة المتابعة العامة', icon: LayoutDashboard, section: 'الأرشفة والمتابعة' },
   { path: '/hearings', label: 'سجل الجلسات', icon: CalendarClock, section: 'الأرشفة والمتابعة' },
@@ -72,15 +84,46 @@ export function AppShell({
   onNavigate,
   currentUser,
   branding,
+  activeThemeId,
+  onSelectTheme,
   licenseStatus,
   onLogout,
   children
 }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const themePickerRef = React.useRef<HTMLDivElement | null>(null);
+  const { showToast } = useToast();
 
+  React.useEffect(() => {
+    if (!themeMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (themePickerRef.current && !themePickerRef.current.contains(e.target as Node)) {
+        setThemeMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setThemeMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [themeMenuOpen]);
+
+  const canSearch = hasUserPermission(currentUser, 'canSearch');
+  const canPrint = hasUserPermission(currentUser, 'canPrint');
+  const baseNavItems = NAV_ITEMS.filter((i) => {
+    if (i.path === '/search' && !canSearch) return false;
+    if (i.path === '/reports' && !canPrint) return false;
+    return true;
+  });
   const navItems =
-    currentUser.role === 'maintenance' ? [...NAV_ITEMS, MAINTENANCE_NAV_ITEM] : NAV_ITEMS;
+    currentUser.role === 'maintenance' ? [...baseNavItems, MAINTENANCE_NAV_ITEM] : baseNavItems;
   const sections =
     currentUser.role === 'maintenance'
       ? (['الصيانة', 'المكتب', 'الأرشفة والمتابعة', 'الإدارة'] as const)
@@ -166,7 +209,7 @@ export function AppShell({
             >
               <Menu size={20} />
             </button>
-            <GlobalSearchBar onNavigate={handleNav} />
+            {canSearch && <GlobalSearchBar onNavigate={handleNav} />}
           </div>
 
           <div className="topbar-end">
@@ -194,6 +237,64 @@ export function AppShell({
                 </span>
               </div>
             )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setQrOpen(true)}
+              title="فتح كود QR لمتابعة القضايا من الموبايل"
+              aria-label="الموبايل QR"
+            >
+              <QrCode size={15} />
+              <span className="role-pill-text">الموبايل QR</span>
+            </button>
+            <div className="theme-picker-wrap" ref={themePickerRef}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setThemeMenuOpen((prev) => !prev)}
+                title="تغيير ألوان وثيم التطبيق"
+                aria-label="تغيير ألوان التطبيق"
+                aria-expanded={themeMenuOpen}
+              >
+                <Palette size={15} />
+                <span className="role-pill-text">الألوان</span>
+              </button>
+              {themeMenuOpen && (
+                <div className="theme-popover" role="menu" aria-label="اختر ثيم الألوان">
+                  <p className="theme-popover-title">اختر ثيم ألوان التطبيق</p>
+                  <div className="theme-popover-list">
+                    {APP_THEMES.map((theme) => {
+                      const isSelected = activeThemeId === theme.id;
+                      return (
+                        <button
+                          key={theme.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isSelected}
+                          className={`theme-swatch-card ${isSelected ? 'active' : ''}`}
+                          onClick={() => {
+                            onSelectTheme(theme.id);
+                            setThemeMenuOpen(false);
+                            showToast(`تم تطبيق ثيم: ${theme.name}`);
+                          }}
+                        >
+                          <span className="theme-swatch-dots" aria-hidden="true">
+                            <span className="theme-swatch-dot" style={{ background: theme.previewPrimary }} />
+                            <span className="theme-swatch-dot" style={{ background: theme.previewAccent }} />
+                            <span className="theme-swatch-dot" style={{ background: theme.previewBg }} />
+                          </span>
+                          <span className="theme-swatch-meta">
+                            <span className="theme-swatch-name">{theme.name}</span>
+                            <span className="theme-swatch-desc">{theme.description}</span>
+                          </span>
+                          {isSelected && <Check size={15} color="var(--color-gold-600)" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -281,6 +382,7 @@ export function AppShell({
         branding={branding}
         licenseStatus={licenseStatus}
       />
+      <MobileQrModal open={qrOpen} onClose={() => setQrOpen(false)} />
     </div>
   );
 }

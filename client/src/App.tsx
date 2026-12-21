@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   DEFAULT_OFFICE_BRANDING,
+  hasUserPermission,
+  normalizeThemeId,
   PRODUCT_FULL_TITLE,
+  type AppThemeId,
   type DemoUser,
   type LicenseStatus,
   type OfficeBranding
 } from '@shared/types';
 import { AppShell } from './components/AppShell';
 import { ToastProvider } from './components/ToastProvider';
+import { CurrentUserProvider } from './contexts/CurrentUserContext';
+import { LookupTermsProvider } from './contexts/LookupTermsContext';
 import { AccountsPage } from './pages/AccountsPage';
 import ActivationPage from './pages/ActivationPage';
 import { AdminWorksPage } from './pages/AdminWorksPage';
@@ -23,6 +28,7 @@ import MaintenancePage from './pages/MaintenancePage';
 import { OverviewDashboardPage } from './pages/OverviewDashboardPage';
 import { PoaPage } from './pages/PoaPage';
 import { QuickSearchPage, type QuickSearchTab } from './pages/QuickSearchPage';
+import { ReportsPage, type ReportsMode } from './pages/ReportsPage';
 import { SettingsUsersPage } from './pages/SettingsUsersPage';
 import SetupWizardPage from './pages/SetupWizardPage';
 import { TasksPage } from './pages/TasksPage';
@@ -39,8 +45,22 @@ export function AppContent() {
   const [locationState, setLocationState] = useState(getCurrentLocation);
   const [currentUser, setCurrentUser] = useState<DemoUser | null>(null);
   const [branding, setBranding] = useState<OfficeBranding>(DEFAULT_OFFICE_BRANDING);
+  const [activeThemeId, setActiveThemeId] = useState<AppThemeId>(() => {
+    try {
+      const saved = window.localStorage.getItem('sanad_user_theme');
+      if (saved) return normalizeThemeId(saved);
+    } catch {
+      // ignore storage errors
+    }
+    return normalizeThemeId(DEFAULT_OFFICE_BRANDING.themeId);
+  });
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', activeThemeId);
+    document.body.setAttribute('data-theme', activeThemeId);
+  }, [activeThemeId]);
 
   useEffect(() => {
     document.title = PRODUCT_FULL_TITLE;
@@ -78,6 +98,16 @@ export function AppContent() {
         if (!active) return;
         if (brandRes.status === 'fulfilled') {
           setBranding(brandRes.value);
+          try {
+            const personal = window.localStorage.getItem('sanad_user_theme');
+            if (!personal && brandRes.value.themeId) {
+              setActiveThemeId(normalizeThemeId(brandRes.value.themeId));
+            }
+          } catch {
+            if (brandRes.value.themeId) {
+              setActiveThemeId(normalizeThemeId(brandRes.value.themeId));
+            }
+          }
         }
         if (licRes.status === 'fulfilled') {
           setLicenseStatus(licRes.value);
@@ -96,11 +126,59 @@ export function AppContent() {
     };
   }, []);
 
+  useEffect(() => {
+    const restricted = Boolean(currentUser && !hasUserPermission(currentUser, 'canPrint'));
+    document.body.classList.toggle('print-restricted', restricted);
+    return () => {
+      document.body.classList.remove('print-restricted');
+    };
+  }, [currentUser]);
+
   const navigate = useCallback((to: string) => {
     window.history.pushState({}, '', to);
     setLocationState(getCurrentLocation());
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const handleBrandingUpdated = useCallback((next: OfficeBranding) => {
+    setBranding(next);
+    if (next.themeId) {
+      const normalized = normalizeThemeId(next.themeId);
+      setActiveThemeId(normalized);
+      try {
+        window.localStorage.removeItem('sanad_user_theme');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, []);
+
+  const handleSelectTheme = useCallback(
+    (themeId: AppThemeId) => {
+      setActiveThemeId(themeId);
+      try {
+        window.localStorage.setItem('sanad_user_theme', themeId);
+      } catch {
+        // ignore storage errors
+      }
+      if (currentUser?.role === 'admin' || currentUser?.role === 'maintenance') {
+        void api.branding
+          .updateTheme(themeId)
+          .then((updated) => {
+            setBranding(updated);
+            try {
+              window.localStorage.removeItem('sanad_user_theme');
+            } catch {
+              // ignore storage errors
+            }
+          })
+          .catch(() => {
+            // Keep instant local preview even if save fails
+          });
+      }
+    },
+    [currentUser?.role]
+  );
 
   const handleLogout = useCallback(async () => {
     try {
@@ -145,7 +223,7 @@ export function AppContent() {
     return (
       <SetupWizardPage
         onSetupCompleted={(nextBranding, adminUser) => {
-          setBranding(nextBranding);
+          handleBrandingUpdated(nextBranding);
           setCurrentUser(adminUser);
           navigate('/');
         }}
@@ -179,6 +257,7 @@ export function AppContent() {
     if (pathname === '/clients') {
       return (
         <ClientsPage
+          branding={branding}
           initialSearch={searchParams.get('search') ?? ''}
           onNavigate={navigate}
         />
@@ -195,7 +274,7 @@ export function AppContent() {
     }
     if (pathname.startsWith('/cases/')) {
       const caseId = decodeURIComponent(pathname.slice('/cases/'.length));
-      return <CaseDetailPage caseId={caseId} onNavigate={navigate} />;
+      return <CaseDetailPage caseId={caseId} branding={branding} onNavigate={navigate} />;
     }
     if (pathname === '/poa') {
       return (
@@ -210,6 +289,20 @@ export function AppContent() {
     }
     if (pathname === '/accounts') {
       return <AccountsPage onNavigate={navigate} />;
+    }
+    if (pathname === '/reports') {
+      const rawMode = searchParams.get('mode');
+      const validModes: ReportsMode[] = ['single-client', 'single-case', 'all-clients', 'all-cases', 'combined'];
+      const mode: ReportsMode = validModes.includes(rawMode as ReportsMode) ? (rawMode as ReportsMode) : 'combined';
+      return (
+        <ReportsPage
+          branding={branding}
+          initialMode={mode}
+          initialClientId={searchParams.get('clientId') ?? ''}
+          initialCaseId={searchParams.get('caseId') ?? ''}
+          onNavigate={navigate}
+        />
+      );
     }
     if (pathname === '/search') {
       const rawTab = searchParams.get('tab');
@@ -241,7 +334,8 @@ export function AppContent() {
         <SettingsUsersPage
           currentUser={currentUser}
           branding={branding}
-          onBrandingUpdated={setBranding}
+          onBrandingUpdated={handleBrandingUpdated}
+          onSelectTheme={handleSelectTheme}
           onUserUpdated={(updated) => setCurrentUser(updated)}
           onNavigate={navigate}
         />
@@ -253,7 +347,7 @@ export function AppContent() {
           currentUser={currentUser}
           branding={branding}
           licenseStatus={licenseStatus}
-          onBrandingUpdated={setBranding}
+          onBrandingUpdated={handleBrandingUpdated}
           onLicenseUpdated={setLicenseStatus}
         />
       );
@@ -262,16 +356,22 @@ export function AppContent() {
   };
 
   return (
-    <AppShell
-      currentPath={pathname}
-      onNavigate={navigate}
-      currentUser={currentUser}
-      branding={branding}
-      licenseStatus={licenseStatus}
-      onLogout={handleLogout}
-    >
-      {renderPage()}
-    </AppShell>
+    <CurrentUserProvider user={currentUser}>
+      <LookupTermsProvider active={Boolean(currentUser)}>
+        <AppShell
+          currentPath={pathname}
+          onNavigate={navigate}
+          currentUser={currentUser}
+          branding={branding}
+          activeThemeId={activeThemeId}
+          onSelectTheme={handleSelectTheme}
+          licenseStatus={licenseStatus}
+          onLogout={handleLogout}
+        >
+          {renderPage()}
+        </AppShell>
+      </LookupTermsProvider>
+    </CurrentUserProvider>
   );
 }
 

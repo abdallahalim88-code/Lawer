@@ -4,7 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  APP_THEMES,
   DEFAULT_OFFICE_BRANDING,
+  normalizeThemeId,
   type DbHealthReport,
   type DemoUser,
   type LicenseStatus,
@@ -17,9 +19,15 @@ import {
   type OfficeBrandingInput
 } from '../../../shared/validation.ts';
 import { hashPassword } from '../db/auth.ts';
-import { verifyLicenseKey } from '../db/license.ts';
+import {
+  signClockHwm,
+  verifyClockHwm,
+  verifyLeaseToken,
+  verifyLicenseKey
+} from '../db/license.ts';
 import { ensureDefaultOfficeSettings, ensureHiddenMaintenanceUser } from '../db/seed.ts';
 import { AppError, todayIsoDate } from './helpers.ts';
+import { ensureDefaultLookupTerms } from './termsRepo.ts';
 import { UsersRepository } from './usersRepo.ts';
 
 interface SettingsRow {
@@ -31,6 +39,7 @@ interface SettingsRow {
   address: string;
   phone: string;
   license_key: string;
+  theme_id?: string;
   is_configured?: number;
   updated_at: string;
 }
@@ -44,6 +53,7 @@ function mapBrandingRow(row: SettingsRow | undefined): OfficeBranding {
     logoDataUrl: row.logo_data_url ?? '',
     address: row.address ?? '',
     phone: row.phone ?? '',
+    themeId: normalizeThemeId(row.theme_id),
     isConfigured: row.is_configured === 1,
     updatedAt: row.updated_at || todayIsoDate()
   };
@@ -70,12 +80,17 @@ export class SettingsRepository {
     }
 
     ensureDefaultOfficeSettings(this.db);
+    const current = this.getBranding();
+    const nextThemeId =
+      input.themeId !== undefined && input.themeId !== null
+        ? normalizeThemeId(input.themeId)
+        : normalizeThemeId(current.themeId);
     const updatedAt = todayIsoDate();
 
     this.db
       .prepare(
         `UPDATE office_settings
-         SET office_name = ?, counselor_name = ?, subtitle = ?, logo_data_url = ?, address = ?, phone = ?, is_configured = 1, updated_at = ?
+         SET office_name = ?, counselor_name = ?, subtitle = ?, logo_data_url = ?, address = ?, phone = ?, theme_id = ?, is_configured = 1, updated_at = ?
          WHERE id = 'default'`
       )
       .run(
@@ -85,9 +100,23 @@ export class SettingsRepository {
         input.logoDataUrl?.trim() ?? '',
         input.address?.trim() ?? '',
         input.phone?.trim() ?? '',
+        nextThemeId,
         updatedAt
       );
 
+    return this.getBranding();
+  }
+
+  updateTheme(themeId: string): OfficeBranding {
+    const cleaned = (themeId || '').trim();
+    const matched = APP_THEMES.find((t) => t.id === cleaned);
+    if (!matched) {
+      throw new AppError('الثيم المختار غير صالح', 400, { themeId: 'يرجى اختيار ثيم صالح' });
+    }
+    ensureDefaultOfficeSettings(this.db);
+    this.db
+      .prepare("UPDATE office_settings SET theme_id = ?, updated_at = ? WHERE id = 'default'")
+      .run(matched.id, todayIsoDate());
     return this.getBranding();
   }
 
@@ -184,11 +213,144 @@ export class SettingsRepository {
     };
   }
 
+  private getMeta(key: string): string {
+    const row = this.db.prepare('SELECT value FROM system_meta WHERE key = ?').get(key) as
+      | { value?: string }
+      | undefined;
+    return row?.value ?? '';
+  }
+
+  private setMeta(key: string, value: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO system_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+      )
+      .run(key, value);
+  }
+
+  private deleteMeta(key: string): void {
+    this.db.prepare('DELETE FROM system_meta WHERE key = ?').run(key);
+  }
+
   getLicenseStatus(referenceDate?: Date): LicenseStatus {
     const row = this.db
       .prepare("SELECT license_key FROM office_settings WHERE id = 'default'")
       .get() as { license_key?: string } | undefined;
-    return verifyLicenseKey(row?.license_key ?? '', { referenceDate });
+    const base = verifyLicenseKey(row?.license_key ?? '', { referenceDate });
+    if (!base.valid) {
+      return base;
+    }
+
+    const nowMs = (referenceDate ?? new Date()).getTime();
+    const rawHwm = this.getMeta('license_clock_hwm');
+    const hwmMs = verifyClockHwm(base.machineId, rawHwm);
+    const TEN_MINUTES_MS = 10 * 60 * 1000;
+
+    if (hwmMs !== null && nowMs < hwmMs - TEN_MINUTES_MS) {
+      return {
+        ...base,
+        valid: false,
+        reason: 'clock_tampered',
+        offlineDaysRemaining: 0
+      };
+    }
+
+    // Advance clock high-water mark safely (only when not tampered)
+    if (!referenceDate && (hwmMs === null || nowMs > hwmMs)) {
+      try {
+        this.setMeta('license_clock_hwm', signClockHwm(base.machineId, nowMs));
+      } catch {
+        // Ignore transient write errors during read-only probes
+      }
+    }
+
+    const effectiveNowMs = hwmMs !== null ? Math.max(nowMs, hwmMs) : nowMs;
+    const rawLease = this.getMeta('license_lease_token');
+    const lease = verifyLeaseToken(rawLease, base.machineId);
+
+    let merged: LicenseStatus = {
+      ...base,
+      lastVerifiedAt: lease?.v ?? null
+    };
+
+    if (lease) {
+      merged = {
+        ...merged,
+        plan: lease.p || merged.plan,
+        expiresAt: lease.e || merged.expiresAt,
+        maxUsers: lease.mu !== undefined && lease.mu !== null ? lease.mu : merged.maxUsers,
+        maxDesktopDevices: lease.md !== undefined && lease.md !== null ? lease.md : merged.maxDesktopDevices,
+        maxMobileDevices: lease.mm !== undefined && lease.mm !== null ? lease.mm : merged.maxMobileDevices,
+        maxOfflineDays: lease.od !== undefined && lease.od !== null ? lease.od : merged.maxOfflineDays,
+        lastVerifiedAt: lease.v
+      };
+
+      if (lease.s === 'suspended' || lease.s === 'revoked') {
+        return {
+          ...merged,
+          valid: false,
+          reason: 'revoked_remote',
+          offlineDaysRemaining: 0
+        };
+      }
+
+      if (lease.s === 'expired') {
+        return {
+          ...merged,
+          valid: false,
+          reason: 'expired',
+          daysRemaining: -1
+        };
+      }
+
+      // Check lease expiry date override
+      if (lease.e && lease.e !== '9999-12-31' && /^\d{4}-\d{2}-\d{2}$/.test(lease.e)) {
+        const todayStr = new Date(effectiveNowMs).toISOString().slice(0, 10);
+        const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
+        const expiryMs = Date.parse(`${lease.e}T00:00:00Z`);
+        const daysRem = Math.round((expiryMs - todayMs) / 86400000);
+        merged.daysRemaining = daysRem;
+        if (daysRem < 0) {
+          return {
+            ...merged,
+            valid: false,
+            reason: 'expired',
+            daysRemaining: daysRem
+          };
+        }
+      }
+    }
+
+    // Online-enforced offline grace window
+    const maxOfflineDays = merged.maxOfflineDays;
+    if (typeof maxOfflineDays === 'number' && Number.isFinite(maxOfflineDays) && maxOfflineDays >= 0) {
+      let deadlineMs: number;
+      if (lease) {
+        deadlineMs = Date.parse(lease.u);
+      } else {
+        const activatedRaw = this.getMeta('license_activated_at');
+        const activatedMs = activatedRaw && !Number.isNaN(Date.parse(activatedRaw)) ? Date.parse(activatedRaw) : nowMs;
+        deadlineMs =
+          maxOfflineDays === 0
+            ? activatedMs + 15 * 60 * 1000
+            : activatedMs + maxOfflineDays * 86400000;
+      }
+
+      const remainingMs = deadlineMs - effectiveNowMs;
+      if (remainingMs < 0) {
+        return {
+          ...merged,
+          valid: false,
+          reason: 'offline_grace_exceeded',
+          offlineDaysRemaining: 0
+        };
+      }
+      merged.offlineDaysRemaining =
+        maxOfflineDays === 0 ? 0 : Math.max(0, Math.ceil(remainingMs / 86400000));
+    }
+
+    return merged;
   }
 
   activateLicense(serialKey: string, referenceDate?: Date): LicenseStatus {
@@ -216,12 +378,90 @@ export class SettingsRepository {
       });
     }
 
+    const nowMs = (referenceDate ?? new Date()).getTime();
     ensureDefaultOfficeSettings(this.db);
     this.db
       .prepare("UPDATE office_settings SET license_key = ?, updated_at = ? WHERE id = 'default'")
       .run(cleaned.replace(/\s+/g, ''), todayIsoDate());
 
-    return status;
+    this.setMeta('license_activated_at', new Date(nowMs).toISOString());
+    this.deleteMeta('license_lease_token');
+    this.setMeta('license_clock_hwm', signClockHwm(status.machineId, nowMs));
+
+    return this.getLicenseStatus(referenceDate);
+  }
+
+  async syncOnlineLicenseLease(): Promise<{ synced: boolean; status: LicenseStatus; message?: string }> {
+    const row = this.db
+      .prepare("SELECT license_key FROM office_settings WHERE id = 'default'")
+      .get() as { license_key?: string } | undefined;
+    const base = verifyLicenseKey(row?.license_key ?? '');
+    if (!base.valid || !base.onlineCheckUrl) {
+      return {
+        synced: false,
+        status: this.getLicenseStatus(),
+        message: 'لا يوجد رابط تحقق أونلاين مفعّل في هذا الترخيص.'
+      };
+    }
+
+    const endpoint = `${base.onlineCheckUrl.replace(/\/+$/, '')}/api/public/license-check`;
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          machineId: base.machineId,
+          subscriberId: base.subscriberId ?? undefined
+        }),
+        signal: AbortSignal.timeout(5000)
+      });
+
+      const data = (await response.json().catch(() => ({}))) as {
+        leaseToken?: string;
+        status?: string;
+        error?: string;
+      };
+      if (!response.ok || !data.leaseToken) {
+        return {
+          synced: false,
+          status: this.getLicenseStatus(),
+          message: data.error || 'تعذر التحقق من حالة الاشتراك عبر الخادم حالياً.'
+        };
+      }
+
+      const verifiedLease = verifyLeaseToken(data.leaseToken, base.machineId);
+      if (!verifiedLease) {
+        return {
+          synced: false,
+          status: this.getLicenseStatus(),
+          message: 'توقيع استجابة خادم التراخيص غير صالح.'
+        };
+      }
+
+      this.setMeta('license_lease_token', data.leaseToken.trim());
+      const serverTimeMs = Date.parse(verifiedLease.v);
+      const localHwm = verifyClockHwm(base.machineId, this.getMeta('license_clock_hwm'));
+      if (!Number.isNaN(serverTimeMs) && (localHwm === null || serverTimeMs > localHwm)) {
+        this.setMeta('license_clock_hwm', signClockHwm(base.machineId, serverTimeMs));
+      }
+
+      const fresh = this.getLicenseStatus();
+      return {
+        synced: true,
+        status: fresh,
+        message: fresh.valid
+          ? 'تم التحقق من الاشتراك وتحديث الصلاحية بنجاح.'
+          : fresh.reason === 'revoked_remote'
+            ? 'تم إيقاف هذا الاشتراك من لوحة المطور.'
+            : 'انتهت صلاحية الاشتراك.'
+      };
+    } catch {
+      return {
+        synced: false,
+        status: this.getLicenseStatus(),
+        message: 'لا يوجد اتصال بخادم التحقق من الاشتراك حالياً. تأكد من اتصال الإنترنت ثم أعد المحاولة.'
+      };
+    }
   }
 
   revokeLicense(): LicenseStatus {
@@ -229,6 +469,8 @@ export class SettingsRepository {
     this.db
       .prepare("UPDATE office_settings SET license_key = '', updated_at = ? WHERE id = 'default'")
       .run(todayIsoDate());
+    this.deleteMeta('license_lease_token');
+    this.deleteMeta('license_activated_at');
     return this.getLicenseStatus();
   }
 
@@ -315,6 +557,14 @@ export class SettingsRepository {
         probe.close();
       }
 
+      const currentLicenseRow = this.db
+        .prepare("SELECT license_key FROM office_settings WHERE id = 'default'")
+        .get() as { license_key?: string } | undefined;
+      const currentValidLicenseKey =
+        currentLicenseRow?.license_key && verifyLicenseKey(currentLicenseRow.license_key).valid
+          ? currentLicenseRow.license_key
+          : '';
+
       const currentSession = activeSessionToken
         ? (this.db.prepare('SELECT * FROM sessions WHERE token = ?').get(activeSessionToken) as
             | { token: string; user_id: string; created_at: string; expires_at: string }
@@ -323,6 +573,8 @@ export class SettingsRepository {
 
       const copyOrder = [
         'office_settings',
+        'system_meta',
+        'lookup_terms',
         'users',
         'file_counters',
         'clients',
@@ -387,9 +639,20 @@ export class SettingsRepository {
         this.db.exec('PRAGMA foreign_keys = ON;');
       }
 
-      // Guarantee hidden maintenance user, default branding, and active session survive restore
+      // Guarantee hidden maintenance user, default branding, lookup terms, active license on new PC, and active session survive restore
       ensureDefaultOfficeSettings(this.db);
       ensureHiddenMaintenanceUser(this.db);
+      ensureDefaultLookupTerms(this.db);
+      if (currentValidLicenseKey) {
+        const restoredLicRow = this.db
+          .prepare("SELECT license_key FROM office_settings WHERE id = 'default'")
+          .get() as { license_key?: string } | undefined;
+        if (!verifyLicenseKey(restoredLicRow?.license_key ?? '').valid) {
+          this.db
+            .prepare("UPDATE office_settings SET license_key = ? WHERE id = 'default'")
+            .run(currentValidLicenseKey);
+        }
+      }
       if (currentSession) {
         this.db
           .prepare(

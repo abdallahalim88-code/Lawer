@@ -23,6 +23,7 @@ import {
   validateAndSyncPaperFileOnUpdate
 } from './helpers.ts';
 import { ClientsRepository } from './clientsRepo.ts';
+import { TermsRepository } from './termsRepo.ts';
 import { HearingsRepository } from './hearingsRepo.ts';
 import { TasksRepository } from './tasksRepo.ts';
 import { ArchiveRepository } from './archiveRepo.ts';
@@ -176,8 +177,13 @@ export class CasesRepository {
       params.push(filters.status);
     }
     if (filters.caseType && filters.caseType !== 'all') {
-      conditions.push('cs.case_type = ?');
-      params.push(filters.caseType);
+      if (filters.caseType === 'أحوال شخصية') {
+        conditions.push("(cs.case_type = ? OR cs.case_type LIKE 'أحوال شخصية - %')");
+        params.push(filters.caseType);
+      } else {
+        conditions.push('cs.case_type = ?');
+        params.push(filters.caseType);
+      }
     }
     if (filters.litigationDegree && filters.litigationDegree !== 'all') {
       conditions.push('cs.litigation_degree = ?');
@@ -273,7 +279,8 @@ export class CasesRepository {
     const judgmentDate = input.judgmentDate?.trim() ?? '';
     let appealDeadline = input.appealDeadline?.trim() ?? '';
     if (judgmentDate && !appealDeadline) {
-      appealDeadline = computeDefaultAppealDeadline(litigationDegree, judgmentDate);
+      const appealDaysMap = new TermsRepository(this.db).getAppealDaysMap();
+      appealDeadline = computeDefaultAppealDeadline(litigationDegree, judgmentDate, appealDaysMap);
     }
 
     this.db
@@ -352,7 +359,8 @@ export class CasesRepository {
     const judgmentDate = input.judgmentDate?.trim() ?? '';
     let appealDeadline = input.appealDeadline?.trim() ?? '';
     if (judgmentDate && !appealDeadline) {
-      appealDeadline = computeDefaultAppealDeadline(litigationDegree, judgmentDate);
+      const appealDaysMap = new TermsRepository(this.db).getAppealDaysMap();
+      appealDeadline = computeDefaultAppealDeadline(litigationDegree, judgmentDate, appealDaysMap);
     }
 
     this.db

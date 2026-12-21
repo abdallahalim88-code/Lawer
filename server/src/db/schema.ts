@@ -15,6 +15,7 @@ export function initializeSchema(db: DatabaseSync): void {
       specialty TEXT NOT NULL DEFAULT '',
       is_active INTEGER NOT NULL DEFAULT 1,
       is_hidden INTEGER NOT NULL DEFAULT 0,
+      permissions_json TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
 
@@ -27,14 +28,20 @@ export function initializeSchema(db: DatabaseSync): void {
       address TEXT NOT NULL DEFAULT '',
       phone TEXT NOT NULL DEFAULT '',
       license_key TEXT NOT NULL DEFAULT '',
+      theme_id TEXT NOT NULL DEFAULT 'classic-navy',
       is_configured INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
       token TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL DEFAULT '',
       user_id TEXT NOT NULL,
+      device_type TEXT NOT NULL DEFAULT 'desktop',
+      device_id TEXT NOT NULL DEFAULT '',
+      device_label TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL DEFAULT '',
       expires_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
@@ -231,6 +238,29 @@ export function initializeSchema(db: DatabaseSync): void {
       FOREIGN KEY (case_id) REFERENCES cases(id) ON DELETE SET NULL
     );
 
+    CREATE TABLE IF NOT EXISTS system_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS lookup_terms (
+      id TEXT PRIMARY KEY,
+      category TEXT NOT NULL CHECK (category IN (
+        'case_types',
+        'litigation_degrees',
+        'poa_types',
+        'admin_work_types',
+        'doc_categories',
+        'payment_methods'
+      )),
+      label TEXT NOT NULL,
+      appeal_days INTEGER,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_system INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      UNIQUE(category, label)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_cases_client_id ON cases(client_id);
     CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status);
     CREATE INDEX IF NOT EXISTS idx_timeline_case_id ON case_timeline(case_id);
@@ -246,6 +276,7 @@ export function initializeSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_poa_status ON powers_of_attorney(status);
     CREATE INDEX IF NOT EXISTS idx_admin_works_status ON admin_works(status);
     CREATE INDEX IF NOT EXISTS idx_account_entries_type ON account_entries(entry_type);
+    CREATE INDEX IF NOT EXISTS idx_lookup_terms_category ON lookup_terms(category, sort_order, created_at);
   `);
 
   // Safe migration for pre-existing local SQLite databases
@@ -260,6 +291,7 @@ export function initializeSchema(db: DatabaseSync): void {
     const usernameExpr = preCols.has('username') ? 'username' : "''";
     const passHashExpr = preCols.has('password_hash') ? 'password_hash' : "''";
     const hiddenExpr = preCols.has('is_hidden') ? 'is_hidden' : '0';
+    const permsExpr = preCols.has('permissions_json') ? 'permissions_json' : "''";
 
     db.exec(`
       PRAGMA foreign_keys = OFF;
@@ -274,10 +306,11 @@ export function initializeSchema(db: DatabaseSync): void {
         specialty TEXT NOT NULL DEFAULT '',
         is_active INTEGER NOT NULL DEFAULT 1,
         is_hidden INTEGER NOT NULL DEFAULT 0,
+        permissions_json TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL
       );
-      INSERT INTO users_migrated (id, username, password_hash, full_name, email, phone, role, specialty, is_active, is_hidden, created_at)
-      SELECT id, ${usernameExpr}, ${passHashExpr}, full_name, email, phone, role, specialty, is_active, ${hiddenExpr}, created_at FROM users;
+      INSERT INTO users_migrated (id, username, password_hash, full_name, email, phone, role, specialty, is_active, is_hidden, permissions_json, created_at)
+      SELECT id, ${usernameExpr}, ${passHashExpr}, full_name, email, phone, role, specialty, is_active, ${hiddenExpr}, ${permsExpr}, created_at FROM users;
       DROP TABLE users;
       ALTER TABLE users_migrated RENAME TO users;
       PRAGMA foreign_keys = ON;
@@ -295,11 +328,17 @@ export function initializeSchema(db: DatabaseSync): void {
   if (!userColNames.has('is_hidden')) {
     db.exec('ALTER TABLE users ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0');
   }
+  if (!userColNames.has('permissions_json')) {
+    db.exec("ALTER TABLE users ADD COLUMN permissions_json TEXT NOT NULL DEFAULT ''");
+  }
 
   const officeColumns = db.prepare('PRAGMA table_info(office_settings)').all() as Array<{ name: string }>;
   const officeColNames = new Set(officeColumns.map((c) => c.name));
   if (officeColumns.length > 0 && !officeColNames.has('is_configured')) {
     db.exec('ALTER TABLE office_settings ADD COLUMN is_configured INTEGER NOT NULL DEFAULT 0');
+  }
+  if (officeColumns.length > 0 && !officeColNames.has('theme_id')) {
+    db.exec("ALTER TABLE office_settings ADD COLUMN theme_id TEXT NOT NULL DEFAULT 'classic-navy'");
   }
 
   const caseColumns = db.prepare('PRAGMA table_info(cases)').all() as Array<{ name: string }>;
@@ -334,6 +373,29 @@ export function initializeSchema(db: DatabaseSync): void {
   if (!admColNames.has('paper_file_number')) {
     db.exec("ALTER TABLE admin_works ADD COLUMN paper_file_number TEXT NOT NULL DEFAULT ''");
   }
+
+  const sessionColumns = db.prepare('PRAGMA table_info(sessions)').all() as Array<{ name: string }>;
+  const sessionColNames = new Set(sessionColumns.map((c) => c.name));
+  if (sessionColumns.length > 0 && !sessionColNames.has('session_id')) {
+    db.exec("ALTER TABLE sessions ADD COLUMN session_id TEXT NOT NULL DEFAULT ''");
+  }
+  if (sessionColumns.length > 0 && !sessionColNames.has('device_type')) {
+    db.exec("ALTER TABLE sessions ADD COLUMN device_type TEXT NOT NULL DEFAULT 'desktop'");
+  }
+  if (sessionColumns.length > 0 && !sessionColNames.has('device_id')) {
+    db.exec("ALTER TABLE sessions ADD COLUMN device_id TEXT NOT NULL DEFAULT ''");
+  }
+  if (sessionColumns.length > 0 && !sessionColNames.has('device_label')) {
+    db.exec("ALTER TABLE sessions ADD COLUMN device_label TEXT NOT NULL DEFAULT ''");
+  }
+  if (sessionColumns.length > 0 && !sessionColNames.has('last_seen_at')) {
+    db.exec("ALTER TABLE sessions ADD COLUMN last_seen_at TEXT NOT NULL DEFAULT ''");
+  }
+  db.exec(`
+    UPDATE sessions
+    SET session_id = 'sid_' || substr(hex(randomblob(8)), 1, 12)
+    WHERE session_id = '' OR session_id IS NULL;
+  `);
 
   db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username != '';

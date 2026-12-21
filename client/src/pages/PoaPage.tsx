@@ -9,7 +9,9 @@ import {
   type PowerOfAttorney
 } from '@shared/types';
 import { validatePoaInput, type PoaInput } from '@shared/validation';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
 import { api, ApiError } from '../services/api';
+import { useLookupTerms } from '../contexts/LookupTermsContext';
 import { useToast } from '../components/ToastProvider';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import { EmptyState, FormField, PageHeader } from '../components/UiPrimitives';
@@ -61,6 +63,12 @@ export function PoaPage({
   const [deleting, setDeleting] = useState(false);
 
   const { showToast } = useToast();
+  const { can } = useCurrentUser();
+  const canAdd = can('canAdd');
+  const canEdit = can('canEdit');
+  const canDelete = can('canDelete');
+  const canSearch = can('canSearch');
+  const { terms } = useLookupTerms();
 
   useEffect(() => {
     setSearch(initialSearch);
@@ -193,17 +201,22 @@ export function PoaPage({
         subtitle="تسجيل ومتابعة التوكيلات الرسمية والخاصة وربطها بالعملاء والقضايا وأماكن حفظها."
         actions={
           <>
-            <button type="button" className="btn btn-secondary" onClick={() => onNavigate('/search?tab=poa')}>
-              <Search size={16} /> بحث توكيلات سريع
-            </button>
-            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-              <Plus size={16} /> توكيل جديد
-            </button>
+            {canSearch && (
+              <button type="button" className="btn btn-secondary" onClick={() => onNavigate('/search?tab=poa')}>
+                <Search size={16} /> بحث توكيلات سريع
+              </button>
+            )}
+            {canAdd && (
+              <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+                <Plus size={16} /> توكيل جديد
+              </button>
+            )}
           </>
         }
       />
 
-      <div className="filters-bar">
+      {canSearch && (
+        <div className="filters-bar">
         <div className="filter-control" style={{ minWidth: 210 }}>
           <label htmlFor="poa-search">بحث في التوكيلات</label>
           <input
@@ -220,7 +233,7 @@ export function PoaPage({
           <label htmlFor="poa-type">نوع التوكيل</label>
           <select id="poa-type" className="select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
             <option value="all">كل الأنواع</option>
-            {POA_TYPES.map((t) => (
+            {terms.poaTypes.map((t) => (
               <option key={t} value={t}>{t}</option>
             ))}
           </select>
@@ -248,6 +261,7 @@ export function PoaPage({
           />
         </div>
       </div>
+      )}
 
       <div className="card">
         {loading ? (
@@ -258,9 +272,11 @@ export function PoaPage({
             title="لا توجد توكيلات مسجلة"
             description="أضف توكيلاً جديدًا أو بدّل معايير التصفية."
             action={
-              <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-                <Plus size={16} /> إضافة توكيل
-              </button>
+              canAdd ? (
+                <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+                  <Plus size={16} /> إضافة توكيل
+                </button>
+              ) : undefined
             }
           />
         ) : (
@@ -326,22 +342,26 @@ export function PoaPage({
                     </td>
                     <td>
                       <div className="table-actions">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm btn-icon"
-                          aria-label={`تعديل ${p.poaNumber}`}
-                          onClick={() => openEditModal(p)}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm btn-icon"
-                          aria-label={`حذف ${p.poaNumber}`}
-                          onClick={() => setDeletingPoa(p)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-icon"
+                            aria-label={`تعديل ${p.poaNumber}`}
+                            onClick={() => openEditModal(p)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm btn-icon"
+                            aria-label={`حذف ${p.poaNumber}`}
+                            onClick={() => setDeletingPoa(p)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -393,7 +413,10 @@ export function PoaPage({
               value={form.poaType}
               onChange={(e) => setForm({ ...form, poaType: e.target.value })}
             >
-              {POA_TYPES.map((t) => (
+              {form.poaType && !terms.poaTypes.includes(form.poaType) && (
+                <option value={form.poaType}>{form.poaType}</option>
+              )}
+              {terms.poaTypes.map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
             </select>

@@ -1,3 +1,5 @@
+import { SYSTEM_DEFAULTS } from './system-defaults.ts';
+
 export type UserRole = 'admin' | 'lawyer' | 'archivist' | 'maintenance';
 
 export const USER_ROLE_LABELS: Record<UserRole, string> = {
@@ -7,20 +9,12 @@ export const USER_ROLE_LABELS: Record<UserRole, string> = {
   maintenance: 'صيانة النظام'
 };
 
-export const LITIGATION_DEGREES = [
-  'ابتدائي',
-  'استئناف',
-  'نقض',
-  'إداري'
-] as const;
+export const LITIGATION_DEGREES: readonly string[] = SYSTEM_DEFAULTS.litigationDegrees;
 
-export type LitigationDegree = (typeof LITIGATION_DEGREES)[number];
+export type LitigationDegree = string;
 
 export const APPEAL_DEFAULT_DAYS: Record<string, number> = {
-  ابتدائي: 40,
-  استئناف: 60,
-  إداري: 60,
-  نقض: 0
+  ...SYSTEM_DEFAULTS.appealDefaultDays
 };
 
 export type CaseStatus = 'open' | 'pending' | 'closed';
@@ -31,15 +25,14 @@ export const CASE_STATUS_LABELS: Record<CaseStatus, string> = {
   closed: 'مغلقة'
 };
 
-export const CASE_TYPES = [
-  'تجاري',
-  'عمالي',
-  'عقاري',
-  'أحوال شخصية',
-  'مدني',
-  'إداري',
-  'جزائي'
-] as const;
+export const GENERAL_CASE_TYPES: readonly string[] = SYSTEM_DEFAULTS.caseTypes;
+
+export const PERSONAL_STATUS_CASE_TYPES: readonly string[] = SYSTEM_DEFAULTS.personalStatusCaseTypes;
+
+export const CASE_TYPES: readonly string[] = [
+  ...GENERAL_CASE_TYPES,
+  ...PERSONAL_STATUS_CASE_TYPES
+];
 
 export type TaskPriority = 'high' | 'medium' | 'low';
 
@@ -57,16 +50,7 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   done: 'مكتملة'
 };
 
-export const DOC_CATEGORIES = [
-  'عقد واتفاقية',
-  'وكالة قانونية',
-  'لائحة دعوى',
-  'مذكرة دفاع',
-  'حكم قضائي',
-  'محضر جلسة',
-  'مستند هوية وإثبات',
-  'مراسلة رسمية'
-] as const;
+export const DOC_CATEGORIES: readonly string[] = SYSTEM_DEFAULTS.docCategories;
 
 export type TimelineEventType =
   | 'opened'
@@ -75,6 +59,79 @@ export type TimelineEventType =
   | 'hearing'
   | 'document'
   | 'task';
+
+export interface UserPermissions {
+  canAdd: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  canSearch: boolean;
+  canPrint: boolean;
+  canDownload: boolean;
+}
+
+export type UserPermissionKey = keyof UserPermissions;
+
+export const USER_PERMISSION_KEYS: readonly UserPermissionKey[] = [
+  'canAdd',
+  'canEdit',
+  'canDelete',
+  'canSearch',
+  'canPrint',
+  'canDownload'
+] as const;
+
+export const USER_PERMISSION_LABELS: Record<UserPermissionKey, string> = {
+  canAdd: 'إضافة',
+  canEdit: 'تحرير وتعديل',
+  canDelete: 'حذف',
+  canSearch: 'بحث',
+  canPrint: 'طباعة',
+  canDownload: 'تحميل وتصدير'
+};
+
+export const FULL_USER_PERMISSIONS: UserPermissions = {
+  canAdd: true,
+  canEdit: true,
+  canDelete: true,
+  canSearch: true,
+  canPrint: true,
+  canDownload: true
+};
+
+export const EMPTY_USER_PERMISSIONS: UserPermissions = {
+  canAdd: false,
+  canEdit: false,
+  canDelete: false,
+  canSearch: false,
+  canPrint: false,
+  canDownload: false
+};
+
+export function resolveUserPermissions(
+  role: UserRole,
+  raw?: Partial<UserPermissions> | null
+): UserPermissions {
+  if (role === 'admin' || role === 'maintenance') {
+    return { ...FULL_USER_PERMISSIONS };
+  }
+  return {
+    canAdd: Boolean(raw?.canAdd),
+    canEdit: Boolean(raw?.canEdit),
+    canDelete: Boolean(raw?.canDelete),
+    canSearch: Boolean(raw?.canSearch),
+    canPrint: Boolean(raw?.canPrint),
+    canDownload: Boolean(raw?.canDownload)
+  };
+}
+
+export function hasUserPermission(
+  user: Pick<DemoUser, 'role' | 'permissions'> | null | undefined,
+  permission: UserPermissionKey
+): boolean {
+  if (!user) return false;
+  if (user.role === 'admin' || user.role === 'maintenance') return true;
+  return Boolean(user.permissions?.[permission]);
+}
 
 export interface DemoUser {
   id: string;
@@ -86,15 +143,92 @@ export interface DemoUser {
   specialty: string;
   isActive: boolean;
   isHidden?: boolean;
+  permissions?: UserPermissions;
   createdAt: string;
 }
 
-export const PRODUCT_NAME = 'سند سيستم (Sanad System)';
-export const PRODUCT_SHORT_TITLE = 'سند سيستم | Sanad System';
-export const PRODUCT_SUBTITLE = 'لإدارة مكاتب المحاماة والأرشفة الإلكترونية';
+export type AppThemeId =
+  | 'classic-navy'
+  | 'emerald-court'
+  | 'burgundy-royal'
+  | 'slate-modern'
+  | 'obsidian-dark'
+  | 'sand-ivory';
+
+export interface AppThemeOption {
+  id: AppThemeId;
+  name: string;
+  description: string;
+  previewPrimary: string;
+  previewAccent: string;
+  previewBg: string;
+  isDark?: boolean;
+}
+
+export const APP_THEMES: readonly AppThemeOption[] = [
+  {
+    id: 'classic-navy',
+    name: 'الكحلي الملكي والذهبي',
+    description: 'الطابع القانوني الكلاسيكي الفاخر',
+    previewPrimary: '#11243d',
+    previewAccent: '#a88244',
+    previewBg: '#f6f5f0'
+  },
+  {
+    id: 'emerald-court',
+    name: 'الأخضر القضائي والذهبي',
+    description: 'طابع رسمي مستوحى من أروقة القضاء',
+    previewPrimary: '#0f3b2e',
+    previewAccent: '#c49a3c',
+    previewBg: '#f3f7f4'
+  },
+  {
+    id: 'burgundy-royal',
+    name: 'العنابي الملكي والنحاسي',
+    description: 'تصميم وقور ومميز لمكاتب الاستشارات',
+    previewPrimary: '#4a1424',
+    previewAccent: '#c59246',
+    previewBg: '#faf5f6'
+  },
+  {
+    id: 'slate-modern',
+    name: 'الرمادي الدبلوماسي والأزرق',
+    description: 'مظهر عصري هادئ وواضح للقراءة الطويلة',
+    previewPrimary: '#1e293b',
+    previewAccent: '#2563eb',
+    previewBg: '#f1f5f9'
+  },
+  {
+    id: 'obsidian-dark',
+    name: 'الوضع الليلي الفاخر',
+    description: 'مريح للعين في العمل الليلي (طباعة بيضاء تلقائياً)',
+    previewPrimary: '#0f172a',
+    previewAccent: '#d4a84f',
+    previewBg: '#0b1220',
+    isDark: true
+  },
+  {
+    id: 'sand-ivory',
+    name: 'العاجي الدافئ والبرونزي',
+    description: 'ألوان ورقية دافئة مريحة ومشرقة',
+    previewPrimary: '#3c2a1e',
+    previewAccent: '#b47b38',
+    previewBg: '#faf6ef'
+  }
+] as const;
+
+export function normalizeThemeId(raw?: string | null): AppThemeId {
+  const value = (raw ?? '').trim();
+  const match = APP_THEMES.find((t) => t.id === value);
+  return match ? match.id : 'classic-navy';
+}
+
+export const PRODUCT_NAME = SYSTEM_DEFAULTS.productName;
+export const PRODUCT_SHORT_TITLE = SYSTEM_DEFAULTS.productShortTitle;
+export const PRODUCT_SUBTITLE = SYSTEM_DEFAULTS.productSubtitle;
 export const PRODUCT_FULL_TITLE = `${PRODUCT_NAME} - ${PRODUCT_SUBTITLE}`;
-export const PRODUCT_VERSION = 'v1.0 Commercial';
-export const DEVELOPER_CREDIT = 'تصميم وبرمجة: م. عبدالله علي محمد | للتواصل والدعم الفني: 01030318154';
+export const PRODUCT_VERSION = SYSTEM_DEFAULTS.productVersion;
+export const DEVELOPER_CREDIT = `تصميم وبرمجة: ${SYSTEM_DEFAULTS.developerName} | للتواصل والدعم الفني: ${SYSTEM_DEFAULTS.developerPhone}`;
 
 export interface OfficeBranding {
   officeName: string;
@@ -103,17 +237,19 @@ export interface OfficeBranding {
   logoDataUrl: string;
   address: string;
   phone: string;
+  themeId?: AppThemeId;
   isConfigured?: boolean;
   updatedAt: string;
 }
 
 export const DEFAULT_OFFICE_BRANDING: OfficeBranding = {
-  officeName: 'مكتب المحاماة والاستشارات القانونية',
-  counselorName: 'المستشار القانوني للمكتب',
-  subtitle: 'للمحاماة والتحكيم والاستشارات القانونية',
+  officeName: SYSTEM_DEFAULTS.defaultOfficeName,
+  counselorName: SYSTEM_DEFAULTS.defaultCounselorName,
+  subtitle: SYSTEM_DEFAULTS.defaultOfficeSubtitle,
   logoDataUrl: '',
-  address: 'جمهورية مصر العربية',
+  address: SYSTEM_DEFAULTS.defaultOfficeAddress,
   phone: '',
+  themeId: normalizeThemeId(SYSTEM_DEFAULTS.defaultThemeId),
   isConfigured: false,
   updatedAt: ''
 };
@@ -121,16 +257,16 @@ export const DEFAULT_OFFICE_BRANDING: OfficeBranding = {
 export type LicensePlan = 'TRIAL' | 'PRO';
 
 export const TRIAL_PLAN_LIMITS = {
-  cases: 10,
-  clients: 10,
-  poas: 10,
-  adminWorks: 10,
-  users: 1
+  cases: SYSTEM_DEFAULTS.trialLimits.cases,
+  clients: SYSTEM_DEFAULTS.trialLimits.clients,
+  poas: SYSTEM_DEFAULTS.trialLimits.poas,
+  adminWorks: SYSTEM_DEFAULTS.trialLimits.adminWorks,
+  users: SYSTEM_DEFAULTS.trialLimits.users
 } as const;
 
 export const UPGRADE_CONTACT = {
-  name: 'م. عبدالله علي محمد',
-  phone: '01030318154'
+  name: SYSTEM_DEFAULTS.developerName,
+  phone: SYSTEM_DEFAULTS.developerPhone
 } as const;
 
 export function isTrialPlan(plan: string | null | undefined): boolean {
@@ -142,7 +278,17 @@ export type LicenseReason =
   | 'unlicensed'
   | 'expired'
   | 'invalid'
-  | 'machine_mismatch';
+  | 'machine_mismatch'
+  | 'clock_tampered'
+  | 'offline_grace_exceeded'
+  | 'revoked_remote';
+
+export interface LicenseLimits {
+  maxUsers: number | null;
+  maxDesktopDevices: number | null;
+  maxMobileDevices: number | null;
+  maxOfflineDays: number | null;
+}
 
 export interface LicenseStatus {
   valid: boolean;
@@ -151,6 +297,42 @@ export interface LicenseStatus {
   expiresAt: string | null;
   plan: string | null;
   daysRemaining: number | null;
+  maxUsers?: number | null;
+  maxDesktopDevices?: number | null;
+  maxMobileDevices?: number | null;
+  maxOfflineDays?: number | null;
+  onlineCheckUrl?: string | null;
+  subscriberId?: string | null;
+  lastVerifiedAt?: string | null;
+  offlineDaysRemaining?: number | null;
+}
+
+export interface ActiveSessionInfo {
+  id: string;
+  userId: string;
+  username: string;
+  fullName: string;
+  role: UserRole;
+  deviceType: 'desktop' | 'mobile';
+  deviceId: string;
+  deviceLabel: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
+export interface SystemAccessInfo {
+  lanUrl: string;
+  localUrl: string;
+  tunnelUrl: string;
+  activePort: number;
+  limits: LicenseLimits;
+  usage: {
+    activeUsers: number;
+    activeDesktopSessions: number;
+    activeMobileSessions: number;
+  };
 }
 
 export interface DbHealthReport {
@@ -215,13 +397,7 @@ export const POA_STATUS_LABELS: Record<PoaStatus, string> = {
   revoked: 'ملغي'
 };
 
-export const POA_TYPES = [
-  'توكيل رسمي عام قضايا',
-  'توكيل خاص',
-  'توكيل تحكيم وتمثيل',
-  'توكيل شركات وتأسيس',
-  'توكيل إداري وجهات حكومية'
-] as const;
+export const POA_TYPES: readonly string[] = SYSTEM_DEFAULTS.poaTypes;
 
 export interface PowerOfAttorney {
   id: string;
@@ -252,15 +428,7 @@ export const ADMIN_WORK_STATUS_LABELS: Record<AdminWorkStatus, string> = {
   completed: 'منجز'
 };
 
-export const ADMIN_WORK_TYPES = [
-  'مأمورية محكمة',
-  'شهر عقاري وتوثيق',
-  'إعلانات ومحضرين',
-  'سجل تجاري وهيئات',
-  'ضرائب وتأمينات',
-  'تصاريح ومراسلات',
-  'شؤون إدارية'
-] as const;
+export const ADMIN_WORK_TYPES: readonly string[] = SYSTEM_DEFAULTS.adminWorkTypes;
 
 export interface AdminWork {
   id: string;
@@ -297,12 +465,7 @@ export const ACCOUNT_ENTRY_TYPE_LABELS: Record<AccountEntryType, string> = {
   office_expense: 'مصروفات إدارية'
 };
 
-export const PAYMENT_METHODS = [
-  'نقدي',
-  'تحويل بنكي',
-  'شيك',
-  'دفع إلكتروني'
-] as const;
+export const PAYMENT_METHODS: readonly string[] = SYSTEM_DEFAULTS.paymentMethods;
 
 export interface AccountEntry {
   id: string;
@@ -488,4 +651,107 @@ export interface GlobalSearchResults {
 export interface ValidationResult {
   valid: boolean;
   errors: Record<string, string>;
+}
+
+export type LookupTermCategory =
+  | 'case_types'
+  | 'litigation_degrees'
+  | 'poa_types'
+  | 'admin_work_types'
+  | 'doc_categories'
+  | 'payment_methods';
+
+export const LOOKUP_TERM_CATEGORIES: readonly LookupTermCategory[] = [
+  'case_types',
+  'litigation_degrees',
+  'poa_types',
+  'admin_work_types',
+  'doc_categories',
+  'payment_methods'
+] as const;
+
+export const LOOKUP_TERM_CATEGORY_LABELS: Record<LookupTermCategory, string> = {
+  case_types: 'أنواع القضايا',
+  litigation_degrees: 'درجات التقاضي ومواعيد الطعن',
+  poa_types: 'أنواع التوكيلات',
+  admin_work_types: 'أنواع الأعمال الإدارية',
+  doc_categories: 'تصنيفات المستندات والأرشيف',
+  payment_methods: 'طرق الدفع بالحسابات'
+};
+
+export interface LookupTerm {
+  id: string;
+  category: LookupTermCategory;
+  label: string;
+  appealDays: number | null;
+  sortOrder: number;
+  isSystem: boolean;
+  createdAt: string;
+}
+
+export interface LookupTermsMap {
+  caseTypes: string[];
+  litigationDegrees: string[];
+  appealDaysByDegree: Record<string, number>;
+  poaTypes: string[];
+  adminWorkTypes: string[];
+  docCategories: string[];
+  paymentMethods: string[];
+  items: LookupTerm[];
+}
+
+export const DEFAULT_LOOKUP_TERMS: LookupTermsMap = {
+  caseTypes: [...CASE_TYPES],
+  litigationDegrees: [...LITIGATION_DEGREES],
+  appealDaysByDegree: { ...APPEAL_DEFAULT_DAYS },
+  poaTypes: [...POA_TYPES],
+  adminWorkTypes: [...ADMIN_WORK_TYPES],
+  docCategories: [...DOC_CATEGORIES],
+  paymentMethods: [...PAYMENT_METHODS],
+  items: []
+};
+
+export interface BackupFileEntry {
+  filename: string;
+  sizeBytes: number;
+  createdAt: string;
+  kind: 'auto' | 'manual';
+}
+
+export interface ClientFullReportData {
+  client: Client;
+  cases: LegalCase[];
+  hearings: Hearing[];
+  poas: PowerOfAttorney[];
+  adminWorks: AdminWork[];
+  accountEntries: AccountEntry[];
+  accountsSummary: AccountsSummary;
+  documents: ArchiveDocument[];
+  generatedAt: string;
+}
+
+export interface OverviewClientReportRow extends Client {
+  poasCount: number;
+  totalFeesAgreed: number;
+  totalCollected: number;
+  remainingFees: number;
+}
+
+export interface OfficeOverviewReportData {
+  generatedAt: string;
+  stats: {
+    totalClients: number;
+    totalCases: number;
+    openCases: number;
+    pendingCases: number;
+    closedCases: number;
+    totalPoas: number;
+    totalAdminWorks: number;
+    totalDocuments: number;
+    totalFeesAgreed: number;
+    totalCollected: number;
+    remainingFees: number;
+  };
+  clients: OverviewClientReportRow[];
+  cases: LegalCase[];
 }

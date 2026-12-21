@@ -1,0 +1,42 @@
+# Private Cloud Deployment for Sanad Vendor Studio (OWNER ONLY — DO NOT SHARE WITH CLIENTS)
+# Deploy this on a VPS / Railway / Render / Fly.io with a persistent volume at /data
+# so client online heartbeats & mobile control stay active 24/7.
+FROM node:24-slim AS builder
+WORKDIR /build
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY tsconfig.json ./
+COPY shared ./shared
+COPY server/src/db ./server/src/db
+COPY scripts/keygen.ts ./scripts/keygen.ts
+COPY vendor-studio ./vendor-studio
+
+RUN ./node_modules/.bin/esbuild vendor-studio/server.ts \
+  --bundle \
+  --platform=node \
+  --format=esm \
+  --target=node24 \
+  --minify \
+  --external:node:* \
+  --outfile=/build/vendor-server.mjs
+
+FROM node:24-slim AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    VENDOR_HOST=0.0.0.0 \
+    VENDOR_PORT=3099 \
+    SANAD_VENDOR_DB_PATH=/data/vendor-studio.sqlite
+
+RUN mkdir -p /data
+COPY --from=builder /build/vendor-server.mjs /app/vendor-server.mjs
+
+VOLUME ["/data"]
+EXPOSE 3099
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.VENDOR_PORT || 3099) + '/api/vendor/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+CMD ["node", "/app/vendor-server.mjs"]

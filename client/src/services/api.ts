@@ -1,25 +1,34 @@
 import type {
   AccountEntry,
   AccountsListResponse,
+  ActiveSessionInfo,
   AdminWork,
+  AppThemeId,
   ArchiveCabinet,
   ArchiveDocument,
   ArchiveDrawer,
   ArchiveFolder,
   ArchiveHierarchy,
   AuthState,
+  BackupFileEntry,
   CaseDetailData,
   CaseTimelineEntry,
   Client,
+  ClientFullReportData,
   DashboardSummary,
   DbHealthReport,
   DemoUser,
   GlobalSearchResults,
   Hearing,
   LegalCase,
+  LicenseLimits,
   LicenseStatus,
+  LookupTerm,
+  LookupTermsMap,
   OfficeBranding,
+  OfficeOverviewReportData,
   PowerOfAttorney,
+  SystemAccessInfo,
   TaskItem
 } from '@shared/types';
 import type {
@@ -35,6 +44,7 @@ import type {
   FolderInput,
   HearingInput,
   LoginInput,
+  LookupTermInput,
   OfficeBrandingInput,
   PoaInput,
   TaskInput
@@ -63,11 +73,30 @@ export function setLicenseRequiredHandler(handler: ((license?: LicenseStatus) =>
   licenseRequiredHandler = handler;
 }
 
+export function getOrCreateDeviceId(): string {
+  try {
+    const existing = window.localStorage.getItem('sanad_device_id');
+    if (existing && existing.trim().length >= 8) {
+      return existing.trim();
+    }
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+    window.localStorage.setItem('sanad_device_id', generated);
+    return generated;
+  } catch {
+    return '';
+  }
+}
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const deviceId = typeof window !== 'undefined' ? getOrCreateDeviceId() : '';
   const response = await fetch(url, {
     credentials: 'same-origin',
     headers: {
       'Content-Type': 'application/json',
+      ...(deviceId ? { 'X-Sanad-Device-Id': deviceId } : {}),
       ...(options?.headers ?? {})
     },
     ...options
@@ -129,6 +158,21 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify(data)
       });
+    },
+    updateTheme(themeId: AppThemeId): Promise<OfficeBranding> {
+      return request<OfficeBranding>('/api/settings/theme', {
+        method: 'PUT',
+        body: JSON.stringify({ themeId })
+      });
+    }
+  },
+
+  reports: {
+    clientReport(clientId: string): Promise<ClientFullReportData> {
+      return request<ClientFullReportData>(`/api/clients/${encodeURIComponent(clientId)}/report`);
+    },
+    overview(): Promise<OfficeOverviewReportData> {
+      return request<OfficeOverviewReportData>('/api/reports/overview');
     }
   },
 
@@ -142,6 +186,9 @@ export const api = {
         body: JSON.stringify({ serialKey })
       });
     },
+    checkOnline(): Promise<{ synced: boolean; license: LicenseStatus; message?: string }> {
+      return request('/api/license/check-online', { method: 'POST' });
+    },
     setup(data: FirstTimeSetupInput): Promise<{ ok: boolean; branding: OfficeBranding; user: DemoUser; token?: string }> {
       return request('/api/setup', {
         method: 'POST',
@@ -153,6 +200,31 @@ export const api = {
     }
   },
 
+  system: {
+    accessInfo(): Promise<SystemAccessInfo> {
+      return request<SystemAccessInfo>('/api/system/access-info');
+    }
+  },
+
+  sessions: {
+    list(): Promise<{
+      items: ActiveSessionInfo[];
+      limits: LicenseLimits;
+      usage: { activeUsers: number; activeDesktopSessions: number; activeMobileSessions: number };
+    }> {
+      return request('/api/sessions');
+    },
+    revoke(sessionId: string): Promise<{ ok: boolean; message: string }> {
+      return request(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+    }
+  },
+
+  terms: {
+    list(): Promise<LookupTermsMap> {
+      return request<LookupTermsMap>('/api/terms');
+    }
+  },
+
   maintenance: {
     dbHealth(): Promise<DbHealthReport> {
       return request<DbHealthReport>('/api/maintenance/db-health');
@@ -161,6 +233,50 @@ export const api = {
       return request('/api/maintenance/restore', {
         method: 'POST',
         body: JSON.stringify({ base64Data })
+      });
+    },
+    restoreSavedBackup(filename: string): Promise<{ ok: boolean; message: string; health: DbHealthReport }> {
+      return request(`/api/maintenance/backups/${encodeURIComponent(filename)}/restore`, {
+        method: 'POST'
+      });
+    },
+    factoryReset(resetTerms = false): Promise<{
+      ok: boolean;
+      message: string;
+      branding: OfficeBranding;
+      license: LicenseStatus;
+      health: DbHealthReport;
+    }> {
+      return request('/api/maintenance/factory-reset', {
+        method: 'POST',
+        body: JSON.stringify({ resetTerms })
+      });
+    },
+    createTerm(data: LookupTermInput): Promise<LookupTerm> {
+      return request<LookupTerm>('/api/maintenance/terms', {
+        method: 'POST',
+        body: JSON.stringify(data)
+      });
+    },
+    updateTerm(
+      id: string,
+      data: { label: string; appealDays?: number | null; sortOrder?: number }
+    ): Promise<LookupTerm> {
+      return request<LookupTerm>(`/api/maintenance/terms/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(data)
+      });
+    },
+    deleteTerm(id: string): Promise<void> {
+      return request(`/api/maintenance/terms/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    },
+    resetTerms(): Promise<LookupTermsMap> {
+      return request<LookupTermsMap>('/api/maintenance/terms/reset', { method: 'POST' });
+    },
+    toggleUserActive(id: string, isActive: boolean): Promise<DemoUser> {
+      return request<DemoUser>(`/api/maintenance/users/${encodeURIComponent(id)}/toggle-active`, {
+        method: 'POST',
+        body: JSON.stringify({ isActive })
       });
     }
   },
@@ -207,6 +323,43 @@ export const api = {
     link.remove();
     window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
     return filename;
+  },
+
+  backups: {
+    list(): Promise<{ directory: string; items: BackupFileEntry[] }> {
+      return request<{ directory: string; items: BackupFileEntry[] }>('/api/system/backups');
+    },
+    createNow(): Promise<{
+      ok: boolean;
+      message: string;
+      created: BackupFileEntry;
+      items: BackupFileEntry[];
+    }> {
+      return request('/api/system/backups', { method: 'POST' });
+    },
+    async downloadSaved(filename: string): Promise<string> {
+      const response = await fetch(`/api/system/backups/${encodeURIComponent(filename)}`, {
+        method: 'GET',
+        credentials: 'same-origin'
+      });
+      if (!response.ok) {
+        if (response.status === 401) {
+          unauthorizedHandler?.();
+        }
+        const payload = await response.json().catch(() => ({}));
+        throw new ApiError(payload.error || 'تعذر تحميل ملف النسخة الاحتياطية', response.status);
+      }
+      const blob = await response.blob();
+      const objectUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
+      return filename;
+    }
   },
 
   resetDemoData(): Promise<{ ok: boolean; message: string }> {

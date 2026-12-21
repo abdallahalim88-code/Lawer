@@ -14,6 +14,53 @@ export interface KeygenOptions {
   expiresAt?: string;
   lifetime?: boolean;
   plan?: string;
+  maxUsers?: number | null;
+  maxDesktopDevices?: number | null;
+  maxMobileDevices?: number | null;
+  maxOfflineDays?: number | null;
+  onlineCheckUrl?: string | null;
+  subscriberId?: string | null;
+}
+
+export interface LicenseLeasePayload {
+  m: string; // Machine ID
+  s: 'active' | 'trial' | 'suspended' | 'expired' | 'revoked';
+  e: string; // Expiry YYYY-MM-DD
+  p?: string; // Plan
+  v: string; // Verified-at ISO timestamp
+  u: string; // Valid-until ISO timestamp (grace deadline)
+  mu?: number | null;
+  md?: number | null;
+  mm?: number | null;
+  od?: number | null;
+}
+
+export function signLeaseToken(payload: LicenseLeasePayload): string {
+  const cleanPayload: Record<string, unknown> = {
+    m: payload.m.trim().toUpperCase(),
+    s: payload.s,
+    e: payload.e,
+    p: (payload.p || 'PRO').trim().toUpperCase(),
+    v: payload.v,
+    u: payload.u
+  };
+  if (typeof payload.mu === 'number' && Number.isFinite(payload.mu) && payload.mu >= 0) {
+    cleanPayload.mu = Math.floor(payload.mu);
+  }
+  if (typeof payload.md === 'number' && Number.isFinite(payload.md) && payload.md >= 0) {
+    cleanPayload.md = Math.floor(payload.md);
+  }
+  if (typeof payload.mm === 'number' && Number.isFinite(payload.mm) && payload.mm >= 0) {
+    cleanPayload.mm = Math.floor(payload.mm);
+  }
+  if (typeof payload.od === 'number' && Number.isFinite(payload.od) && payload.od >= 0) {
+    cleanPayload.od = Math.floor(payload.od);
+  }
+
+  const payloadB64 = Buffer.from(JSON.stringify(cleanPayload), 'utf8').toString('base64url');
+  const privateKey = process.env.LAW_OFFICE_SIGNING_KEY?.trim() || VENDOR_PRIVATE_KEY_PEM;
+  const sigBuf = crypto.sign(null, Buffer.from(payloadB64, 'utf8'), privateKey);
+  return `ELG_LEASE.${payloadB64}.${sigBuf.toString('base64url')}`;
 }
 
 export function generateLicenseKey(options: KeygenOptions): {
@@ -43,12 +90,42 @@ export function generateLicenseKey(options: KeygenOptions): {
   }
 
   const plan = (options.plan?.trim() || 'PRO').toUpperCase();
-  const payload = {
+  const payload: Record<string, unknown> = {
     m: machineId,
     e: expiresAt,
     p: plan,
     i: new Date().toISOString().slice(0, 10)
   };
+  if (typeof options.maxUsers === 'number' && Number.isFinite(options.maxUsers) && options.maxUsers > 0) {
+    payload.mu = Math.floor(options.maxUsers);
+  }
+  if (
+    typeof options.maxDesktopDevices === 'number' &&
+    Number.isFinite(options.maxDesktopDevices) &&
+    options.maxDesktopDevices >= 0
+  ) {
+    payload.md = Math.floor(options.maxDesktopDevices);
+  }
+  if (
+    typeof options.maxMobileDevices === 'number' &&
+    Number.isFinite(options.maxMobileDevices) &&
+    options.maxMobileDevices >= 0
+  ) {
+    payload.mm = Math.floor(options.maxMobileDevices);
+  }
+  if (
+    typeof options.maxOfflineDays === 'number' &&
+    Number.isFinite(options.maxOfflineDays) &&
+    options.maxOfflineDays >= 0
+  ) {
+    payload.od = Math.floor(options.maxOfflineDays);
+  }
+  if (options.onlineCheckUrl && options.onlineCheckUrl.trim()) {
+    payload.cu = options.onlineCheckUrl.trim().replace(/\/+$/, '');
+  }
+  if (options.subscriberId && options.subscriberId.trim()) {
+    payload.sid = options.subscriberId.trim();
+  }
 
   const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const privateKey = process.env.LAW_OFFICE_SIGNING_KEY?.trim() || VENDOR_PRIVATE_KEY_PEM;

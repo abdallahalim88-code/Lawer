@@ -12,15 +12,15 @@ import {
 } from 'lucide-react';
 import {
   ADMIN_WORK_STATUS_LABELS,
-  ADMIN_WORK_TYPES,
   CASE_STATUS_LABELS,
   POA_STATUS_LABELS,
-  POA_TYPES,
   type AdminWork,
   type LegalCase,
   type PowerOfAttorney
 } from '@shared/types';
 import { api } from '../services/api';
+import { useLookupTerms } from '../contexts/LookupTermsContext';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
 import { useToast } from '../components/ToastProvider';
 import { CaseStatusBadge, EmptyState, PageHeader } from '../components/UiPrimitives';
 import { formatDateAr } from '../utils/format';
@@ -36,6 +36,9 @@ export function QuickSearchPage({
 }) {
   const [activeTab, setActiveTab] = useState<QuickSearchTab>(initialTab);
   const { showToast } = useToast();
+  const { terms } = useLookupTerms();
+  const { can } = useCurrentUser();
+  const canSearch = can('canSearch');
 
   // Case search filters
   const [casePaperFile, setCasePaperFile] = useState('');
@@ -146,6 +149,27 @@ export function QuickSearchPage({
     setActiveTab(tab);
     onNavigate(`/search?tab=${tab}`);
   };
+
+  if (!canSearch) {
+    return (
+      <div>
+        <PageHeader
+          title="شاشة البحث السريع المتخصص"
+          subtitle="غير مصرح لك باستخدام البحث السريع."
+          actions={
+            <button type="button" className="btn btn-secondary" onClick={() => onNavigate('/')}>
+              <ArrowRight size={16} /> العودة للرئيسية
+            </button>
+          }
+        />
+        <EmptyState
+          icon={<Search size={24} />}
+          title="البحث غير متاح لهذا الحساب"
+          description="ليس لديك صلاحية البحث في القضايا والتوكيلات والأعمال الإدارية. راجع مدير المكتب لتفعيل صلاحية البحث."
+        />
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -431,7 +455,7 @@ export function QuickSearchPage({
                 onChange={(e) => setPoaType(e.target.value)}
               >
                 <option value="all">كل الأنواع</option>
-                {POA_TYPES.map((t) => (
+                {terms.poaTypes.map((t) => (
                   <option key={t} value={t}>{t}</option>
                 ))}
               </select>
@@ -600,7 +624,7 @@ export function QuickSearchPage({
                 onChange={(e) => setWorkType(e.target.value)}
               >
                 <option value="all">كل الأنواع</option>
-                {ADMIN_WORK_TYPES.map((t) => (
+                {terms.adminWorkTypes.map((t) => (
                   <option key={t} value={t}>{t}</option>
                 ))}
               </select>

@@ -1,11 +1,16 @@
 import {
+  APP_THEMES,
   APPEAL_DEFAULT_DAYS,
+  LOOKUP_TERM_CATEGORIES,
   type AccountEntryType,
   type AdminWorkStatus,
+  type AppThemeId,
   type CaseStatus,
+  type LookupTermCategory,
   type PoaStatus,
   type TaskPriority,
   type TaskStatus,
+  type UserPermissions,
   type UserRole,
   type ValidationResult
 } from './types.ts';
@@ -128,11 +133,15 @@ export function validateCaseInput(input: CaseInput): ValidationResult {
   return { valid: Object.keys(errors).length === 0, errors };
 }
 
-export function computeDefaultAppealDeadline(litigationDegree: string, judgmentDate: string): string {
+export function computeDefaultAppealDeadline(
+  litigationDegree: string,
+  judgmentDate: string,
+  appealDaysByDegree?: Record<string, number>
+): string {
   if (!judgmentDate || !isValidIsoDate(judgmentDate)) {
     return '';
   }
-  const days = APPEAL_DEFAULT_DAYS[litigationDegree] ?? 40;
+  const days = appealDaysByDegree?.[litigationDegree] ?? APPEAL_DEFAULT_DAYS[litigationDegree] ?? 40;
   if (days <= 0) {
     return '';
   }
@@ -201,6 +210,7 @@ export interface OfficeBrandingInput {
   logoDataUrl?: string;
   address?: string;
   phone?: string;
+  themeId?: AppThemeId;
 }
 
 export function validateOfficeBrandingInput(input: OfficeBrandingInput): ValidationResult {
@@ -217,6 +227,12 @@ export function validateOfficeBrandingInput(input: OfficeBrandingInput): Validat
       errors.logoDataUrl = 'صيغة صورة الشعار غير صالحة';
     } else if (trimmed.length > 900_000) {
       errors.logoDataUrl = 'حجم صورة الشعار كبير جدًا (الحد الأقصى ~650 ك.ب)';
+    }
+  }
+  if (input.themeId !== undefined && input.themeId !== null) {
+    const allowedThemes = APP_THEMES.map((t) => t.id);
+    if (!allowedThemes.includes(input.themeId)) {
+      errors.themeId = 'الثيم المختار غير صالح';
     }
   }
   return { valid: Object.keys(errors).length === 0, errors };
@@ -431,6 +447,7 @@ export interface DemoUserInput {
   phone?: string;
   role: UserRole;
   specialty?: string;
+  permissions?: Partial<UserPermissions>;
 }
 
 export function validateDemoUserInput(
@@ -625,4 +642,34 @@ export function isTaskOverdue(status: TaskStatus, dueDate: string, referenceDate
   }
   const todayStr = referenceDate.toISOString().slice(0, 10);
   return dueDate.slice(0, 10) < todayStr;
+}
+
+export interface LookupTermInput {
+  category: string;
+  label: string;
+  appealDays?: number | null;
+  sortOrder?: number;
+}
+
+export function validateLookupTermInput(input: LookupTermInput): ValidationResult {
+  const errors: Record<string, string> = {};
+
+  if (!LOOKUP_TERM_CATEGORIES.includes(input.category as LookupTermCategory)) {
+    errors.category = 'تصنيف المصطلح غير صالح';
+  }
+  if (isEmpty(input.label)) {
+    errors.label = 'نص المصطلح مطلوب';
+  } else if (input.label.trim().length > 120) {
+    errors.label = 'نص المصطلح يجب ألا يتجاوز 120 حرفًا';
+  }
+  if (
+    input.category === 'litigation_degrees' &&
+    input.appealDays !== undefined &&
+    input.appealDays !== null &&
+    (typeof input.appealDays !== 'number' || !Number.isInteger(input.appealDays) || input.appealDays < 0 || input.appealDays > 3650)
+  ) {
+    errors.appealDays = 'عدد أيام الطعن يجب أن يكون رقمًا صحيحًا بين 0 و 3650';
+  }
+
+  return { valid: Object.keys(errors).length === 0, errors };
 }

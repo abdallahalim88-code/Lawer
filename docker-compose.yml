@@ -1,0 +1,23 @@
+services:
+  sanad-system:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sanad-law-office
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3001}:3001"
+    environment:
+      PORT: "3001"
+      HOST: "0.0.0.0"
+      LAW_OFFICE_DB_PATH: "/data/sanad.sqlite"
+      LAW_OFFICE_SEED_DEMO: "0"
+      # ثبّت معرف جهاز فريد لكل عميل سحابي حتى لا يتغير الترخيص عند إعادة بناء الحاوية
+      LAW_OFFICE_MACHINE_ID: "${LAW_OFFICE_MACHINE_ID:-CLOUD-OFFICE-0001}"
+      LAW_OFFICE_MAINT_USER: "${LAW_OFFICE_MAINT_USER:-sysmaint}"
+      LAW_OFFICE_MAINT_PASS: "${LAW_OFFICE_MAINT_PASS:-REMOVED_COMPROMISED_SECRET}"
+    volumes:
+      - sanad_data:/data
+
+volumes:
+  sanad_data:

@@ -4,13 +4,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAppServer } from './app.ts';
 import { createDatabase } from './db/connection.ts';
+import { BackupManager } from './repositories/backupManager.ts';
+import { SettingsRepository } from './repositories/settingsRepo.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '../..');
-const dbPath = process.env.LAW_OFFICE_DB_PATH || path.join(rootDir, 'data', 'law_office_demo.sqlite');
-const staticDir = path.join(rootDir, 'client', 'dist');
+const dbPath = process.env.LAW_OFFICE_DB_PATH?.trim() || path.join(rootDir, 'data', 'law_office_demo.sqlite');
+const staticDir =
+  process.env.SANAD_STATIC_DIR?.trim() ||
+  [path.join(__dirname, 'client', 'dist'), path.join(rootDir, 'client', 'dist')].find((candidate) =>
+    fs.existsSync(path.join(candidate, 'index.html'))
+  ) ||
+  path.join(rootDir, 'client', 'dist');
 const port = Number(process.env.PORT || 3001);
 const host = process.env.HOST || '0.0.0.0';
+const dbMode = process.env.LAW_OFFICE_SEED_DEMO === '1' ? 'demo' : 'clean';
 
 if (!fs.existsSync(path.join(staticDir, 'index.html'))) {
   const viteCli = path.join(rootDir, 'node_modules', 'vite', 'bin', 'vite.js');
@@ -22,10 +30,58 @@ if (!fs.existsSync(path.join(staticDir, 'index.html'))) {
   }
 }
 
-const db = createDatabase(dbPath);
-const server = createAppServer(db, { staticDir });
+const backupDir = path.join(path.dirname(dbPath), 'backups');
+const db = createDatabase(dbPath, { mode: dbMode });
+const backupManager = new BackupManager(db, backupDir);
+try {
+  const autoBackup = backupManager.ensureDailyAutoBackup();
+  if (autoBackup) {
+    console.log(`Daily auto-backup verified: ${path.join(backupDir, autoBackup.filename)}`);
+  }
+} catch (err) {
+  console.warn('Auto-backup check skipped:', err);
+}
+
+const autoBackupTimer = setInterval(() => {
+  try {
+    backupManager.ensureDailyAutoBackup();
+  } catch (err) {
+    console.warn('Scheduled auto-backup error:', err);
+  }
+}, 6 * 60 * 60 * 1000);
+autoBackupTimer.unref();
+
+const tunnelUrlFile =
+  process.env.SANAD_TUNNEL_URL_FILE?.trim() || path.join(path.dirname(dbPath), '.tunnel-url');
+const settingsRepo = new SettingsRepository(db);
+
+// Best-effort online subscription check on startup + every 15 minutes
+void settingsRepo.syncOnlineLicenseLease().catch(() => undefined);
+const licenseSyncTimer = setInterval(() => {
+  void settingsRepo.syncOnlineLicenseLease().catch(() => undefined);
+}, 15 * 60 * 1000);
+licenseSyncTimer.unref();
+
+const server = createAppServer(db, { staticDir, backupDir, port, tunnelUrlFile });
 
 server.listen(port, host, () => {
-  console.log(`Law Office server & UI running at http://127.0.0.1:${port} (listening on ${host}:${port})`);
+  console.log(`Law Office server & UI running at http://127.0.0.1:${port} (listening on ${host}:${port}, mode=${dbMode})`);
   console.log(`Local SQLite database: ${dbPath}`);
+  console.log(`Auto-backups directory: ${backupDir}`);
 });
+
+function shutdownGracefully(): void {
+  clearInterval(autoBackupTimer);
+  clearInterval(licenseSyncTimer);
+  server.close(() => {
+    try {
+      db.close();
+    } catch {
+      // ignore close error
+    }
+    process.exit(0);
+  });
+}
+
+process.on('SIGINT', shutdownGracefully);
+process.on('SIGTERM', shutdownGracefully);

@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_OFFICE_BRANDING } from '../../../shared/types.ts';
 import { hashPassword } from './auth.ts';
 import { resetPaperFileCounters } from '../repositories/helpers.ts';
+import { ensureDefaultLookupTerms } from '../repositories/termsRepo.ts';
 
 function offsetDaysIso(baseDate: Date, deltaDays: number, timeSuffix?: string): string {
   const d = new Date(baseDate.getTime() + deltaDays * 86400000);
@@ -18,13 +19,14 @@ export function ensureDefaultOfficeSettings(db: DatabaseSync): void {
   if (!existing) {
     db.prepare(
       `INSERT INTO office_settings (
-        id, office_name, counselor_name, subtitle, logo_data_url, address, phone, license_key, is_configured, updated_at
-      ) VALUES ('default', ?, ?, ?, '', ?, '', '', 0, ?)`
+        id, office_name, counselor_name, subtitle, logo_data_url, address, phone, license_key, theme_id, is_configured, updated_at
+      ) VALUES ('default', ?, ?, ?, '', ?, '', '', ?, 0, ?)`
     ).run(
       DEFAULT_OFFICE_BRANDING.officeName,
       DEFAULT_OFFICE_BRANDING.counselorName,
       DEFAULT_OFFICE_BRANDING.subtitle,
       DEFAULT_OFFICE_BRANDING.address,
+      DEFAULT_OFFICE_BRANDING.themeId || 'classic-navy',
       today
     );
     return;
@@ -90,6 +92,47 @@ export function ensureHiddenMaintenanceUser(db: DatabaseSync): void {
     'إدارة الترخيص والنسخ الاحتياطي وسلامة النظام',
     today
   );
+}
+
+export function ensurePaperFileCounters(db: DatabaseSync): void {
+  const stmt = db.prepare('INSERT OR IGNORE INTO file_counters (entity_type, last_number) VALUES (?, 0)');
+  stmt.run('cases');
+  stmt.run('poa');
+  stmt.run('admin_works');
+}
+
+export function initializeCleanDatabase(db: DatabaseSync): void {
+  ensureDefaultOfficeSettings(db);
+  ensureHiddenMaintenanceUser(db);
+  ensureDefaultLookupTerms(db);
+  ensurePaperFileCounters(db);
+}
+
+export function factoryResetForDistribution(db: DatabaseSync, options?: { resetTerms?: boolean }): void {
+  db.exec(`
+    PRAGMA foreign_keys = OFF;
+    DELETE FROM account_entries;
+    DELETE FROM admin_works;
+    DELETE FROM powers_of_attorney;
+    DELETE FROM documents;
+    DELETE FROM archive_folders;
+    DELETE FROM archive_drawers;
+    DELETE FROM archive_cabinets;
+    DELETE FROM tasks;
+    DELETE FROM hearings;
+    DELETE FROM case_timeline;
+    DELETE FROM cases;
+    DELETE FROM clients;
+    DELETE FROM sessions WHERE user_id != 'usr_maint';
+    DELETE FROM users WHERE id != 'usr_maint' AND role != 'maintenance';
+    DELETE FROM file_counters;
+    DELETE FROM office_settings;
+    PRAGMA foreign_keys = ON;
+  `);
+  ensureDefaultOfficeSettings(db);
+  ensureHiddenMaintenanceUser(db);
+  resetPaperFileCounters(db);
+  ensureDefaultLookupTerms(db, Boolean(options?.resetTerms));
 }
 
 export function clearBusinessDataAndResetCounters(db: DatabaseSync): void {
@@ -220,9 +263,13 @@ function seedSupplementaryTables(db: DatabaseSync, referenceDate: Date): void {
   ensureDefaultOfficeSettings(db);
   backfillUsersCredentials(db);
   ensureHiddenMaintenanceUser(db);
+  ensureDefaultLookupTerms(db);
 
-  const clientsCount = (db.prepare('SELECT COUNT(*) AS count FROM clients').get() as { count: number }).count;
-  if (clientsCount === 0) {
+  const hasDemoSeed = Boolean(
+    db.prepare("SELECT id FROM clients WHERE id = 'cli_1'").get() &&
+      db.prepare("SELECT id FROM cases WHERE id = 'case_1'").get()
+  );
+  if (!hasDemoSeed) {
     backfillPaperNumbersAndCounters(db);
     return;
   }

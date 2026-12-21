@@ -1,0 +1,1357 @@
+export function renderVendorStudioHtml(): string {
+  return `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>لوحة المطور ومالك النظام | Sanad Vendor Studio</title>
+  <style>
+    :root {
+      --bg: #08101c;
+      --surface: #101b2d;
+      --surface-2: #16253d;
+      --border: #253858;
+      --border-strong: #38517c;
+      --gold: #d4a84f;
+      --gold-dim: rgba(212, 168, 79, 0.16);
+      --ink: #eef3fa;
+      --muted: #97a9c4;
+      --success: #34d399;
+      --success-bg: rgba(16, 185, 129, 0.15);
+      --danger: #f87171;
+      --danger-bg: rgba(239, 68, 68, 0.15);
+      --warn: #fbbf24;
+      --warn-bg: rgba(245, 158, 11, 0.15);
+      --blue: #60a5fa;
+      --radius: 12px;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: radial-gradient(circle at top right, #12243e 0%, var(--bg) 52%);
+      color: var(--ink);
+      font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+    button, input, select, textarea { font-family: inherit; font-size: 0.92rem; }
+    .hidden { display: none !important; }
+    .wrap { max-width: 1240px; margin: 0 auto; padding: 16px; }
+    .login-shell {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 28px 24px;
+      box-shadow: var(--shadow);
+      text-align: center;
+    }
+    .brand-shield {
+      width: 62px;
+      height: 62px;
+      margin: 0 auto 12px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #d4a84f, #8f6722);
+      color: #0b1424;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 1.5rem;
+      box-shadow: 0 8px 20px rgba(212, 168, 79, 0.28);
+    }
+    .login-card h1 { margin: 0 0 6px; font-size: 1.25rem; }
+    .login-card p { margin: 0 0 20px; color: var(--muted); font-size: 0.86rem; }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      margin-bottom: 14px;
+      box-shadow: var(--shadow);
+    }
+    .topbar-brand { display: flex; align-items: center; gap: 12px; }
+    .topbar-brand h1 { margin: 0; font-size: 1.08rem; color: var(--ink); }
+    .topbar-brand small { display: block; color: var(--gold); font-size: 0.78rem; }
+    .mobile-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: linear-gradient(90deg, rgba(212, 168, 79, 0.14), rgba(96, 165, 250, 0.12));
+      border: 1px solid rgba(212, 168, 79, 0.35);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-size: 0.84rem;
+    }
+    .url-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(8, 16, 28, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 10px;
+      direction: ltr;
+      font-family: Consolas, monospace;
+      font-size: 0.8rem;
+      color: var(--gold);
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+    }
+    .kpi-card span { display: block; font-size: 0.78rem; color: var(--muted); }
+    .kpi-card strong { display: block; font-size: 1.35rem; margin-top: 2px; color: var(--ink); }
+    .kpi-card.gold strong { color: var(--gold); }
+    .kpi-card.green strong { color: var(--success); }
+    .kpi-card.warn strong { color: var(--warn); }
+    .kpi-card.red strong { color: var(--danger); }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 6px;
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      white-space: nowrap;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 10px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-weight: 700;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { color: var(--ink); border-color: var(--gold); }
+    .tab-btn.active {
+      background: var(--gold-dim);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 14px;
+      box-shadow: var(--shadow);
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .card-header h2 { margin: 0; font-size: 1.04rem; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    .field { display: flex; flex-direction: column; gap: 5px; text-align: start; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      padding: 9px 11px;
+      outline: none;
+    }
+    .field input:focus, .field select:focus, .field textarea:focus {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 2px rgba(212, 168, 79, 0.2);
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border-radius: 9px;
+      padding: 9px 14px;
+      border: 1px solid transparent;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-sm { padding: 6px 10px; font-size: 0.8rem; }
+    .btn-gold { background: linear-gradient(135deg, #d4a84f, #b0822a); color: #091220; }
+    .btn-secondary { background: var(--surface-2); border-color: var(--border-strong); color: var(--ink); }
+    .btn-success { background: var(--success-bg); border-color: rgba(52, 211, 153, 0.45); color: var(--success); }
+    .btn-danger { background: var(--danger-bg); border-color: rgba(248, 113, 113, 0.45); color: var(--danger); }
+    .btn-warn { background: var(--warn-bg); border-color: rgba(251, 191, 36, 0.45); color: var(--warn); }
+    .row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .duration-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .chip {
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .chip.active { background: var(--gold-dim); color: var(--gold); border-color: var(--gold); }
+    .alert {
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 0.86rem;
+      margin-bottom: 12px;
+      border: 1px solid transparent;
+    }
+    .alert-ok { background: var(--success-bg); border-color: rgba(52, 211, 153, 0.4); color: var(--success); }
+    .alert-err { background: var(--danger-bg); border-color: rgba(248, 113, 113, 0.4); color: var(--danger); }
+    .serial-box {
+      background: #050b14;
+      border: 1px dashed var(--gold);
+      border-radius: 12px;
+      padding: 14px;
+      margin-top: 14px;
+    }
+    .serial-box code {
+      display: block;
+      direction: ltr;
+      word-break: break-all;
+      font-family: Consolas, monospace;
+      color: var(--gold);
+      font-size: 0.86rem;
+      margin: 8px 0 12px;
+      background: rgba(255,255,255,0.03);
+      padding: 10px;
+      border-radius: 8px;
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; min-width: 720px; }
+    th, td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: start; vertical-align: middle; }
+    th { color: var(--muted); font-weight: 700; background: rgba(0, 0, 0, 0.18); }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+    }
+    .b-active { background: var(--success-bg); color: var(--success); }
+    .b-trial { background: var(--warn-bg); color: var(--warn); }
+    .b-suspended, .b-expired { background: var(--danger-bg); color: var(--danger); }
+    .b-plan { background: var(--gold-dim); color: var(--gold); }
+    .theme-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 8px; }
+    .theme-card {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 8px 10px;
+      cursor: pointer;
+      text-align: start;
+    }
+    .theme-card.active { border-color: var(--gold); background: var(--gold-dim); }
+    .dots { display: inline-flex; }
+    .dot { width: 15px; height: 15px; border-radius: 50%; border: 2px solid #08101c; margin-inline-start: -4px; }
+    .dot:first-child { margin-inline-start: 0; }
+    .log-box {
+      background: #050b14;
+      color: #b7e4c7;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      direction: ltr;
+      font-family: Consolas, monospace;
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      z-index: 200;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 560px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 18px;
+      right: 18px;
+      max-width: 380px;
+      margin: 0 auto;
+      background: #162a47;
+      border: 1px solid var(--gold);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 10px;
+      text-align: center;
+      font-weight: 700;
+      z-index: 300;
+      box-shadow: var(--shadow);
+    }
+    @media (max-width: 640px) {
+      .wrap { padding: 10px; }
+      .card { padding: 14px; }
+      .topbar { padding: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="login-view" class="login-shell">
+    <form class="login-card" id="login-form">
+      <div class="brand-shield">س</div>
+      <h1>لوحة المطور ومالك النظام</h1>
+      <p>Sanad Vendor Studio — أداة خاصة منفصلة لتوليد السيريال وإدارة المشتركين والتحكم من الموبايل والكمبيوتر</p>
+      <div id="login-error" class="alert alert-err hidden"></div>
+      <div class="field" style="margin-bottom:12px;">
+        <label for="login-user">اسم مستخدم المالك</label>
+        <input id="login-user" type="text" dir="ltr" placeholder="owner" required autocomplete="username" />
+      </div>
+      <div class="field" style="margin-bottom:16px;">
+        <label for="login-pass">كلمة المرور</label>
+        <input id="login-pass" type="password" dir="ltr" placeholder="••••••••" required autocomplete="current-password" />
+      </div>
+      <button type="submit" class="btn btn-gold" style="width:100%;">دخول لوحة المالك</button>
+    </form>
+  </div>
+
+  <div id="app-view" class="wrap hidden">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-shield" style="width:42px;height:42px;font-size:1.15rem;margin:0;border-radius:12px;">س</div>
+        <div>
+          <h1>Sanad Vendor Studio — لوحة المبرمج والمالك</h1>
+          <small id="owner-name-label">م. عبدالله علي محمد</small>
+        </div>
+      </div>
+      <div class="row-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh">تحديث</button>
+        <button type="button" class="btn btn-danger btn-sm" id="btn-logout">خروج</button>
+      </div>
+    </header>
+
+    <div class="mobile-banner">
+      <div>
+        <strong style="color:var(--gold);">📱 الوصول والتحكم من الموبايل:</strong>
+        <span style="color:var(--muted);">افتح الرابط التالي من هاتفك على نفس الشبكة أو عبر رابط Cloudflare الأونلاين</span>
+      </div>
+      <div class="row-actions">
+        <span class="url-chip" id="lan-url-chip">http://...</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-lan">نسخ رابط الشبكة</button>
+        <span class="url-chip hidden" id="tunnel-url-chip">https://...</span>
+        <button type="button" class="btn btn-gold btn-sm hidden" id="btn-copy-tunnel">نسخ الرابط الأونلاين</button>
+        <button type="button" class="btn btn-warn btn-sm" id="btn-show-vendor-qr">📱 عرض QR للموبايل</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid" id="kpi-grid">
+      <div class="kpi-card"><span>إجمالي المشتركين</span><strong id="st-total">0</strong></div>
+      <div class="kpi-card green"><span>اشتراك PRO نشط</span><strong id="st-active">0</strong></div>
+      <div class="kpi-card warn"><span>تجريبي TRIAL</span><strong id="st-trial">0</strong></div>
+      <div class="kpi-card warn"><span>قارب على الانتهاء (≤15 يوم)</span><strong id="st-expiring">0</strong></div>
+      <div class="kpi-card red"><span>موقوف / منتهي</span><strong id="st-inactive">0</strong></div>
+      <div class="kpi-card gold"><span>إجمالي التراخيص / الإيراد</span><strong id="st-revenue">0</strong></div>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="keygen">🔑 توليد السيريال وتفعيل اشتراك</button>
+      <button type="button" class="tab-btn" data-tab="subscribers">👥 سجل المشتركين والاشتراكات</button>
+      <button type="button" class="tab-btn" data-tab="verify">🛡️ فحص سيريال</button>
+      <button type="button" class="tab-btn" data-tab="core">⚙️ أساس النظام والثيم وبناء النسخة</button>
+      <button type="button" class="tab-btn" data-tab="security">🔒 الأمان والحساب</button>
+    </nav>
+
+    <!-- Tab 1: Keygen -->
+    <section id="tab-keygen" class="card">
+      <div class="card-header">
+        <h2>توليد مفتاح ترخيص (Serial Key) وتسجيل المشترك</h2>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-use-local-mid">قراءة كود هذا الجهاز تلقائياً</button>
+      </div>
+      <div id="kg-alert" class="alert hidden"></div>
+      <form id="keygen-form" class="grid-2">
+        <div class="field">
+          <label for="kg-office">اسم المكتب / العميل *</label>
+          <input id="kg-office" type="text" placeholder="مثال: مكتب النخبة للمحاماة" required />
+        </div>
+        <div class="field">
+          <label for="kg-contact">اسم المستشار / المسؤول</label>
+          <input id="kg-contact" type="text" placeholder="أ. ..." />
+        </div>
+        <div class="field">
+          <label for="kg-phone">رقم الهاتف / واتساب</label>
+          <input id="kg-phone" type="text" dir="ltr" placeholder="01000000000" />
+        </div>
+        <div class="field">
+          <label for="kg-machine">كود الجهاز (Machine ID) *</label>
+          <input id="kg-machine" type="text" dir="ltr" placeholder="XXXX-XXXX-XXXX-XXXX" required style="font-family:Consolas,monospace;" />
+        </div>
+        <div class="field">
+          <label for="kg-plan">نوع الباقة</label>
+          <select id="kg-plan">
+            <option value="PRO">PRO — النسخة الكاملة غير محدودة</option>
+            <option value="TRIAL">TRIAL — تجريبية محدودة</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="kg-price">المبلغ المدفوع (ج.م)</label>
+          <input id="kg-price" type="number" min="0" step="1" value="0" />
+        </div>
+        <div class="field full">
+          <label>مدة الاشتراك</label>
+          <div class="duration-chips" id="duration-chips">
+            <button type="button" class="chip" data-days="7">7 أيام</button>
+            <button type="button" class="chip" data-days="30">شهر (30 يوم)</button>
+            <button type="button" class="chip" data-days="90">3 شهور</button>
+            <button type="button" class="chip" data-days="180">6 شهور</button>
+            <button type="button" class="chip active" data-days="365">سنة (365 يوم)</button>
+            <button type="button" class="chip" data-days="730">سنتان</button>
+            <button type="button" class="chip" data-days="lifetime">مدى الحياة ∞</button>
+            <button type="button" class="chip" data-days="custom">مدة مخصصة</button>
+          </div>
+          <input id="kg-custom-days" type="number" min="1" max="36500" placeholder="أدخل عدد الأيام" class="hidden" style="max-width:200px;margin-top:8px;" />
+        </div>
+        <div class="field full">
+          <div style="padding:12px;border:1px solid var(--border-strong);border-radius:10px;background:rgba(212,168,79,0.06);">
+            <strong style="color:var(--gold);display:block;margin-bottom:8px;font-size:0.88rem;">🎛️ حدود الأجهزة والمستخدمين وحماية قطع الإنترنت لهذا المشترك</strong>
+            <div class="grid-3">
+              <div class="field">
+                <label for="kg-max-users">أقصى عدد مستخدمين (اتركه فارغ = ∞)</label>
+                <input id="kg-max-users" type="number" min="1" placeholder="غير محدود" />
+              </div>
+              <div class="field">
+                <label for="kg-max-desktop">أجهزة الكمبيوتر (PC)</label>
+                <input id="kg-max-desktop" type="number" min="0" placeholder="غير محدود" />
+              </div>
+              <div class="field">
+                <label for="kg-max-mobile">أجهزة الموبايل (0 = ممنوع)</label>
+                <input id="kg-max-mobile" type="number" min="0" placeholder="غير محدود" />
+              </div>
+              <div class="field">
+                <label for="kg-offline-days">أقصى مدة بدون إنترنت (أيام، 0 = أونلاين فقط)</label>
+                <input id="kg-offline-days" type="number" min="0" placeholder="بدون قيد" />
+              </div>
+              <div class="field" style="grid-column: span 2;">
+                <label for="kg-check-url">رابط سيرفر التحقق الأونلاين (لإيقاف التطبيق عن بُعد)</label>
+                <div style="display:flex;gap:6px;">
+                  <input id="kg-check-url" type="text" dir="ltr" placeholder="https://vendor.yourdomain.com" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-fill-check-url" style="white-space:nowrap;">استخدام رابط النفق</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="field full">
+          <label for="kg-notes">ملاحظات داخلية (اختياري)</label>
+          <textarea id="kg-notes" rows="2" placeholder="رقم الإيصال، تفاصيل الاتفاق..."></textarea>
+        </div>
+        <div class="field full">
+          <button type="submit" class="btn btn-gold">🚀 توليد السيريال وحفظ الاشتراك الآن</button>
+        </div>
+      </form>
+
+      <div id="kg-result" class="serial-box hidden">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;">
+          <strong style="color:var(--success);">✅ تم توليد السيريال وتحديث سجل المشترك بنجاح</strong>
+          <span class="badge b-plan" id="kg-res-meta">PRO</span>
+        </div>
+        <code id="kg-res-key"></code>
+        <div class="row-actions">
+          <button type="button" class="btn btn-gold btn-sm" id="btn-copy-serial">📋 نسخ السيريال</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-wa">💬 نسخ رسالة واتساب للعميل</button>
+          <a id="btn-open-wa" class="btn btn-success btn-sm hidden" target="_blank" rel="noopener">إرسال عبر واتساب</a>
+          <button type="button" class="btn btn-warn btn-sm" id="btn-activate-local">⚡ تفعيل النسخة المحلية على هذا الجهاز</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Subscribers CRM -->
+    <section id="tab-subscribers" class="card hidden">
+      <div class="card-header">
+        <h2>إدارة المشتركين وتجديد الاشتراكات</h2>
+        <div class="row-actions">
+          <input id="sub-search" type="search" placeholder="بحث بالاسم / الهاتف / Machine ID..." style="background:var(--bg);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 10px;" />
+          <select id="sub-status-filter" style="background:var(--bg);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 10px;">
+            <option value="all">كل الحالات</option>
+            <option value="active">نشط (PRO)</option>
+            <option value="trial">تجريبي (TRIAL)</option>
+            <option value="suspended">موقوف</option>
+            <option value="expired">منتهي</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>المكتب / العميل</th>
+              <th>الهاتف</th>
+              <th>كود الجهاز (Machine ID)</th>
+              <th>الباقة والانتهاء</th>
+              <th>الحصص وحالة الاتصال</th>
+              <th>الحالة</th>
+              <th>المدفوع</th>
+              <th>إجراءات المالك</th>
+            </tr>
+          </thead>
+          <tbody id="sub-tbody">
+            <tr><td colspan="8" style="text-align:center;color:var(--muted);">جارٍ تحميل المشتركين...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Tab 3: Verify Key -->
+    <section id="tab-verify" class="card hidden">
+      <div class="card-header"><h2>فحص وتدقيق أي مفتاح سيريال (Ed25519)</h2></div>
+      <form id="verify-form" class="field">
+        <label for="verify-input">ألصق مفتاح السيريال (ELG1....)</label>
+        <textarea id="verify-input" dir="ltr" rows="3" placeholder="ELG1.xxx.yyy" style="font-family:Consolas,monospace;"></textarea>
+        <div style="margin-top:10px;">
+          <button type="submit" class="btn btn-gold">فحص التوقيع والتفاصيل</button>
+        </div>
+      </form>
+      <div id="verify-result" class="serial-box hidden"></div>
+    </section>
+
+    <!-- Tab 4: System Core Defaults & Build Client -->
+    <section id="tab-core" class="card hidden">
+      <div class="card-header">
+        <div>
+          <h2>تعديل أساس النظام والثيم الافتراضي وبناء نسخة العملاء</h2>
+          <small style="color:var(--muted);">التعديلات تُحفظ في <code>shared/system-defaults.ts</code> وتُطبّق تلقائياً عند بناء نسخة العميل.</small>
+        </div>
+        <button type="button" class="btn btn-gold btn-sm" id="btn-build-client">📦 بناء وتحديث نسخة العميل</button>
+      </div>
+      <div id="core-alert" class="alert hidden"></div>
+      <form id="core-form" class="grid-2">
+        <div class="field">
+          <label for="c-productName">اسم البرنامج الرئيسي</label>
+          <input id="c-productName" type="text" required />
+        </div>
+        <div class="field">
+          <label for="c-productShortTitle">العنوان المختصر</label>
+          <input id="c-productShortTitle" type="text" />
+        </div>
+        <div class="field">
+          <label for="c-productSubtitle">الوصف الفرعي للمنتج</label>
+          <input id="c-productSubtitle" type="text" />
+        </div>
+        <div class="field">
+          <label for="c-productVersion">رقم الإصدار</label>
+          <input id="c-productVersion" type="text" dir="ltr" />
+        </div>
+        <div class="field">
+          <label for="c-devName">اسم المبرمج / الدعم الفني</label>
+          <input id="c-devName" type="text" required />
+        </div>
+        <div class="field">
+          <label for="c-devPhone">رقم هاتف المبرمج (للترقية)</label>
+          <input id="c-devPhone" type="text" dir="ltr" />
+        </div>
+        <div class="field">
+          <label for="c-officeName">اسم المكتب الافتراضي للنسخة الجديدة</label>
+          <input id="c-officeName" type="text" />
+        </div>
+        <div class="field">
+          <label for="c-counselor">اسم المستشار الافتراضي</label>
+          <input id="c-counselor" type="text" />
+        </div>
+        <div class="field full">
+          <label>الثيم الافتراضي للنظام الجديد</label>
+          <div class="theme-grid" id="core-themes-grid"></div>
+        </div>
+        <div class="field full">
+          <label>حدود الباقة التجريبية (TRIAL)</label>
+          <div class="grid-3">
+            <div class="field"><label for="t-cases">القضايا</label><input id="t-cases" type="number" min="1" /></div>
+            <div class="field"><label for="t-clients">العملاء</label><input id="t-clients" type="number" min="1" /></div>
+            <div class="field"><label for="t-poas">التوكيلات</label><input id="t-poas" type="number" min="1" /></div>
+            <div class="field"><label for="t-works">الأعمال الإدارية</label><input id="t-works" type="number" min="1" /></div>
+            <div class="field"><label for="t-users">المستخدمين</label><input id="t-users" type="number" min="1" /></div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="c-caseTypes">أنواع القضايا العامة (سطر لكل نوع)</label>
+          <textarea id="c-caseTypes" rows="6"></textarea>
+        </div>
+        <div class="field">
+          <label for="c-personalTypes">أنواع قضايا الأحوال الشخصية (سطر لكل نوع)</label>
+          <textarea id="c-personalTypes" rows="4"></textarea>
+          <label for="c-degrees" style="margin-top:8px;">درجات التقاضي ومواعيد الطعن (مثال: مستأنف عادي=60)</label>
+          <textarea id="c-degrees" rows="5"></textarea>
+        </div>
+        <div class="field">
+          <label for="c-poaTypes">أنواع التوكيلات (سطر لكل نوع)</label>
+          <textarea id="c-poaTypes" rows="4"></textarea>
+        </div>
+        <div class="field">
+          <label for="c-workTypes">أنواع الأعمال الإدارية (سطر لكل نوع)</label>
+          <textarea id="c-workTypes" rows="4"></textarea>
+        </div>
+        <div class="field">
+          <label for="c-docCats">تصنيفات المستندات (سطر لكل تصنيف)</label>
+          <textarea id="c-docCats" rows="4"></textarea>
+        </div>
+        <div class="field">
+          <label for="c-payMethods">طرق الدفع (سطر لكل طريقة)</label>
+          <textarea id="c-payMethods" rows="4"></textarea>
+        </div>
+        <div class="field full">
+          <button type="submit" class="btn btn-gold">💾 حفظ تعديلات أساس النظام</button>
+        </div>
+      </form>
+      <div id="build-log-wrap" class="hidden" style="margin-top:14px;">
+        <label style="font-size:0.84rem;color:var(--gold);display:block;margin-bottom:6px;" id="build-status-label">حالة البناء...</label>
+        <div id="build-log" class="log-box"></div>
+      </div>
+    </section>
+
+    <!-- Tab 5: Security -->
+    <section id="tab-security" class="card hidden">
+      <div class="card-header"><h2>أمان حساب المالك</h2></div>
+      <div id="sec-alert" class="alert hidden"></div>
+      <form id="pass-form" class="grid-2" style="max-width:560px;">
+        <div class="field full">
+          <label for="sec-cur">كلمة المرور الحالية</label>
+          <input id="sec-cur" type="password" dir="ltr" required />
+        </div>
+        <div class="field">
+          <label for="sec-new">كلمة المرور الجديدة</label>
+          <input id="sec-new" type="password" dir="ltr" required minlength="6" />
+        </div>
+        <div class="field">
+          <label for="sec-conf">تأكيد كلمة المرور الجديدة</label>
+          <input id="sec-conf" type="password" dir="ltr" required minlength="6" />
+        </div>
+        <div class="field full">
+          <button type="submit" class="btn btn-gold">تحديث كلمة مرور لوحة المالك</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Edit Subscriber Modal -->
+  <div id="edit-modal" class="modal-bg hidden">
+    <div class="modal-box">
+      <div class="card-header">
+        <h2>تعديل بيانات المشترك / كود الجهاز</h2>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-close-modal">إغلاق</button>
+      </div>
+      <form id="edit-sub-form" class="grid-2">
+        <input type="hidden" id="ed-id" />
+        <div class="field"><label>اسم المكتب</label><input id="ed-office" required /></div>
+        <div class="field"><label>اسم المسؤول</label><input id="ed-contact" /></div>
+        <div class="field"><label>الهاتف</label><input id="ed-phone" dir="ltr" /></div>
+        <div class="field"><label>كود الجهاز (Machine ID)</label><input id="ed-machine" dir="ltr" required /></div>
+        <div class="field"><label>الباقة</label><select id="ed-plan"><option value="PRO">PRO</option><option value="TRIAL">TRIAL</option></select></div>
+        <div class="field"><label>الحالة</label><select id="ed-status"><option value="active">نشط</option><option value="trial">تجريبي</option><option value="suspended">موقوف</option><option value="expired">منتهي</option></select></div>
+        <div class="field"><label>تاريخ الانتهاء</label><input id="ed-expires" type="date" dir="ltr" /></div>
+        <div class="field"><label>إجمالي المدفوع (ج.م)</label><input id="ed-price" type="number" min="0" /></div>
+        <div class="field"><label>أقصى عدد مستخدمين</label><input id="ed-max-users" type="number" min="1" placeholder="غير محدود" /></div>
+        <div class="field"><label>أجهزة الكمبيوتر (PC)</label><input id="ed-max-desktop" type="number" min="0" placeholder="غير محدود" /></div>
+        <div class="field"><label>أجهزة الموبايل (0 = ممنوع)</label><input id="ed-max-mobile" type="number" min="0" placeholder="غير محدود" /></div>
+        <div class="field"><label>أقصى مدة بدون إنترنت (أيام)</label><input id="ed-offline-days" type="number" min="0" placeholder="بدون قيد" /></div>
+        <div class="field full"><label>رابط سيرفر التحقق الأونلاين</label><input id="ed-check-url" type="text" dir="ltr" placeholder="https://vendor.yourdomain.com" /></div>
+        <div class="field full"><label>ملاحظات</label><textarea id="ed-notes" rows="2"></textarea></div>
+        <div class="field full row-actions">
+          <button type="submit" class="btn btn-gold">حفظ التعديلات</button>
+          <button type="button" class="btn btn-secondary" id="btn-cancel-modal">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Mobile QR Modal -->
+  <div id="qr-modal" class="modal-bg hidden">
+    <div class="modal-box" style="text-align:center;">
+      <div class="card-header">
+        <h2>📱 مسح QR لفتح لوحة المطور من الموبايل</h2>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-close-qr">إغلاق</button>
+      </div>
+      <div id="qr-modal-body" class="grid-2" style="margin-top:8px;"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const THEMES = [
+      { id: 'classic-navy', name: 'الكحلي الملكي', c1: '#11243d', c2: '#a88244', c3: '#f6f5f0' },
+      { id: 'emerald-court', name: 'الأخضر القضائي', c1: '#0f3b2e', c2: '#c49a3c', c3: '#f3f7f4' },
+      { id: 'burgundy-royal', name: 'العنابي الملكي', c1: '#4a1424', c2: '#c59246', c3: '#faf5f6' },
+      { id: 'slate-modern', name: 'الرمادي الدبلوماسي', c1: '#1e293b', c2: '#2563eb', c3: '#f1f5f9' },
+      { id: 'obsidian-dark', name: 'الوضع الليلي', c1: '#0f172a', c2: '#d4a84f', c3: '#0b1220' },
+      { id: 'sand-ivory', name: 'العاجي الدافئ', c1: '#3c2a1e', c2: '#b47b38', c3: '#faf6ef' }
+    ];
+
+    let state = {
+      overview: null,
+      subscribers: [],
+      selectedDuration: '365',
+      lastGenerated: null,
+      coreThemeId: 'classic-navy',
+      buildPollTimer: null
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function toast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+        ...opts
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401 && !url.includes('/auth/login')) {
+          showLogin();
+        }
+        throw new Error(data.error || 'حدث خطأ أثناء تنفيذ العملية');
+      }
+      return data;
+    }
+
+    function showLogin() {
+      $('login-view').classList.remove('hidden');
+      $('app-view').classList.add('hidden');
+    }
+
+    function showApp(user) {
+      $('owner-name-label').textContent = user.fullName || user.username;
+      $('login-view').classList.add('hidden');
+      $('app-view').classList.remove('hidden');
+      refreshAll();
+    }
+
+    function copyText(txt, okMsg) {
+      if (!txt) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => toast(okMsg)).catch(() => fallbackCopy(txt, okMsg));
+      } else {
+        fallbackCopy(txt, okMsg);
+      }
+    }
+
+    function fallbackCopy(txt, okMsg) {
+      const ta = document.createElement('textarea');
+      ta.value = txt;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); toast(okMsg); } catch {}
+      ta.remove();
+    }
+
+    function parseOptNum(id) {
+      const v = $(id).value.trim();
+      if (v === '') return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.floor(n) : null;
+    }
+
+    function buildWhatsAppText(subOrLic) {
+      const office = subOrLic.officeName || '';
+      const plan = subOrLic.plan || 'PRO';
+      const exp = subOrLic.expiresAt === '9999-12-31' ? 'مدى الحياة' : (subOrLic.expiresAt || '');
+      const key = subOrLic.serialKey || subOrLic.lastSerialKey || '';
+      const quotaLines = [];
+      if (subOrLic.maxUsers != null) quotaLines.push('المستخدمون: ' + subOrLic.maxUsers);
+      if (subOrLic.maxDesktopDevices != null) quotaLines.push('الكمبيوتر: ' + subOrLic.maxDesktopDevices);
+      if (subOrLic.maxMobileDevices != null) quotaLines.push('الموبايل: ' + (subOrLic.maxMobileDevices === 0 ? 'غير مفعّل' : subOrLic.maxMobileDevices));
+      if (subOrLic.maxOfflineDays != null) quotaLines.push('التحقق الأونلاين كل: ' + (subOrLic.maxOfflineDays === 0 ? 'اتصال دائم' : (subOrLic.maxOfflineDays + ' يوم')));
+      return 'أهلاً بحضرتك 🌟\\nتم تفعيل اشتراك برنامج سند سيستم (Sanad System)\\n' +
+        (office ? 'المكتب: ' + office + '\\n' : '') +
+        'الباقة: ' + plan + '\\n' +
+        'الصلاحية حتى: ' + exp + '\\n' +
+        (quotaLines.length ? quotaLines.join(' | ') + '\\n' : '') + '\\n' +
+        'مفتاح التفعيل (Serial Key):\\n' + key + '\\n\\n' +
+        'مع تحيات م. عبدالله علي محمد | الدعم الفني: 01030318154';
+    }
+
+    function normalizeWaPhone(phone) {
+      const d = String(phone || '').replace(/\\D/g, '');
+      if (!d) return '';
+      if (d.startsWith('01') && d.length === 11) return '2' + d;
+      return d;
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    async function refreshAll() {
+      try {
+        const [ov, subs] = await Promise.all([
+          api('/api/vendor/overview'),
+          api('/api/vendor/subscribers?' + new URLSearchParams({
+            search: $('sub-search').value.trim(),
+            status: $('sub-status-filter').value
+          }).toString())
+        ]);
+        state.overview = ov;
+        state.subscribers = subs;
+        $('st-total').textContent = ov.stats.totalSubscribers;
+        $('st-active').textContent = ov.stats.activeSubscribers;
+        $('st-trial').textContent = ov.stats.trialSubscribers;
+        $('st-expiring').textContent = ov.stats.expiringSoonSubscribers;
+        $('st-inactive').textContent = ov.stats.suspendedSubscribers + ov.stats.expiredSubscribers;
+        $('st-revenue').textContent = ov.stats.totalLicensesIssued + ' / ' + ov.stats.totalRevenue.toLocaleString('ar-EG') + ' ج.م';
+        $('lan-url-chip').textContent = ov.lanUrl;
+        if (ov.tunnelUrl) {
+          $('tunnel-url-chip').textContent = ov.tunnelUrl;
+          $('tunnel-url-chip').classList.remove('hidden');
+          $('btn-copy-tunnel').classList.remove('hidden');
+        } else {
+          $('tunnel-url-chip').classList.add('hidden');
+          $('btn-copy-tunnel').classList.add('hidden');
+        }
+        renderSubscribers();
+      } catch (e) {
+        toast(e.message);
+      }
+    }
+
+    function renderSubscribers() {
+      const tb = $('sub-tbody');
+      if (!state.subscribers.length) {
+        tb.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px;">لا يوجد مشتركون مطابقون حالياً. قم بتوليد أول سيريال من تبويب (توليد السيريال).</td></tr>';
+        return;
+      }
+      const statusLabels = { active: 'نشط', trial: 'تجريبي', suspended: 'موقوف', expired: 'منتهي' };
+      tb.innerHTML = state.subscribers.map((s) => {
+        const exp = s.expiresAt === '9999-12-31' ? 'مدى الحياة' : s.expiresAt;
+        const rem = s.daysRemaining === null ? '' : (s.daysRemaining < 0 ? ' (منتهي)' : ' (' + s.daysRemaining + ' يوم)');
+        const toggleLabel = s.status === 'suspended' ? 'تفعيل' : 'إيقاف';
+        const toggleCls = s.status === 'suspended' ? 'btn-success' : 'btn-warn';
+        const quotas = [
+          '👤 ' + (s.maxUsers == null ? '∞' : s.maxUsers),
+          '💻 ' + (s.maxDesktopDevices == null ? '∞' : s.maxDesktopDevices),
+          '📱 ' + (s.maxMobileDevices == null ? '∞' : (s.maxMobileDevices === 0 ? '✗' : s.maxMobileDevices))
+        ].join(' · ');
+        const offlineBadge = s.maxOfflineDays != null
+          ? '<div style="font-size:0.72rem;color:var(--gold);">🌐 ' + (s.maxOfflineDays === 0 ? 'أونلاين فقط' : ('كل ' + s.maxOfflineDays + ' يوم')) + '</div>'
+          : '';
+        const lastSeen = s.lastCheckinAt
+          ? '<div style="font-size:0.7rem;color:var(--muted);">آخر اتصال: ' + escapeHtml(s.lastCheckinAt.slice(0, 16).replace('T', ' ')) + '</div>'
+          : '';
+        return '<tr>' +
+          '<td><strong>' + escapeHtml(s.officeName) + '</strong><div style="font-size:0.76rem;color:var(--muted);">' + escapeHtml(s.contactName || '—') + '</div></td>' +
+          '<td dir="ltr">' + escapeHtml(s.phone || '—') + '</td>' +
+          '<td><code dir="ltr" style="color:var(--gold);font-family:Consolas,monospace;">' + escapeHtml(s.machineId) + '</code></td>' +
+          '<td><span class="badge b-plan">' + escapeHtml(s.plan) + '</span><div style="font-size:0.76rem;color:var(--muted);">' + escapeHtml(exp + rem) + '</div></td>' +
+          '<td><div style="font-size:0.78rem;white-space:nowrap;">' + quotas + '</div>' + offlineBadge + lastSeen + '</td>' +
+          '<td><span class="badge b-' + escapeHtml(s.status) + '">' + (statusLabels[s.status] || s.status) + '</span></td>' +
+          '<td>' + Number(s.pricePaid || 0).toLocaleString('ar-EG') + ' ' + escapeHtml(s.currency || 'ج.م') + '</td>' +
+          '<td><div class="row-actions">' +
+            '<button class="btn btn-gold btn-sm" data-act="renew-365" data-id="' + s.id + '">تجديد سنة</button>' +
+            '<button class="btn btn-secondary btn-sm" data-act="renew-30" data-id="' + s.id + '">+30 يوم</button>' +
+            '<button class="btn btn-secondary btn-sm" data-act="copy-wa" data-id="' + s.id + '">واتساب</button>' +
+            '<button class="btn ' + toggleCls + ' btn-sm" data-act="toggle" data-id="' + s.id + '">' + toggleLabel + '</button>' +
+            '<button class="btn btn-secondary btn-sm" data-act="edit" data-id="' + s.id + '">تعديل</button>' +
+            '<button class="btn btn-danger btn-sm" data-act="del" data-id="' + s.id + '">حذف</button>' +
+          '</div></td></tr>';
+      }).join('');
+    }
+
+    function renderCoreThemes() {
+      $('core-themes-grid').innerHTML = THEMES.map((t) =>
+        '<button type="button" class="theme-card ' + (state.coreThemeId === t.id ? 'active' : '') + '" data-theme-id="' + t.id + '">' +
+        '<span class="dots"><span class="dot" style="background:' + t.c1 + '"></span><span class="dot" style="background:' + t.c2 + '"></span><span class="dot" style="background:' + t.c3 + '"></span></span>' +
+        '<span style="font-size:0.82rem;font-weight:700;">' + t.name + '</span></button>'
+      ).join('');
+    }
+
+    async function loadCoreDefaults() {
+      const alertEl = $('core-alert');
+      alertEl.classList.add('hidden');
+      try {
+        const d = await api('/api/vendor/system-core');
+        $('c-productName').value = d.productName || '';
+        $('c-productShortTitle').value = d.productShortTitle || '';
+        $('c-productSubtitle').value = d.productSubtitle || '';
+        $('c-productVersion').value = d.productVersion || '';
+        $('c-devName').value = d.developerName || '';
+        $('c-devPhone').value = d.developerPhone || '';
+        $('c-officeName').value = d.defaultOfficeName || '';
+        $('c-counselor').value = d.defaultCounselorName || '';
+        state.coreThemeId = d.defaultThemeId || 'classic-navy';
+        renderCoreThemes();
+        $('t-cases').value = d.trialLimits?.cases ?? 10;
+        $('t-clients').value = d.trialLimits?.clients ?? 10;
+        $('t-poas').value = d.trialLimits?.poas ?? 10;
+        $('t-works').value = d.trialLimits?.adminWorks ?? 10;
+        $('t-users').value = d.trialLimits?.users ?? 1;
+        $('c-caseTypes').value = (d.caseTypes || []).join('\\n');
+        $('c-personalTypes').value = (d.personalStatusCaseTypes || []).join('\\n');
+        $('c-degrees').value = (d.litigationDegrees || []).map((deg) => deg + '=' + (d.appealDefaultDays?.[deg] ?? 40)).join('\\n');
+        $('c-poaTypes').value = (d.poaTypes || []).join('\\n');
+        $('c-workTypes').value = (d.adminWorkTypes || []).join('\\n');
+        $('c-docCats').value = (d.docCategories || []).join('\\n');
+        $('c-payMethods').value = (d.paymentMethods || []).join('\\n');
+      } catch (e) {
+        alertEl.className = 'alert alert-err';
+        alertEl.textContent = e.message;
+        alertEl.classList.remove('hidden');
+      }
+    }
+
+    // Event bindings
+    $('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      $('login-error').classList.add('hidden');
+      try {
+        const res = await api('/api/vendor/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ username: $('login-user').value.trim(), password: $('login-pass').value })
+        });
+        showApp(res.user);
+      } catch (err) {
+        $('login-error').textContent = err.message;
+        $('login-error').classList.remove('hidden');
+      }
+    });
+
+    $('btn-logout').addEventListener('click', async () => {
+      try { await api('/api/vendor/auth/logout', { method: 'POST' }); } catch {}
+      showLogin();
+    });
+    $('btn-refresh').addEventListener('click', refreshAll);
+    $('btn-copy-lan').addEventListener('click', () => copyText($('lan-url-chip').textContent, 'تم نسخ رابط الشبكة للموبايل'));
+    $('btn-copy-tunnel').addEventListener('click', () => copyText($('tunnel-url-chip').textContent, 'تم نسخ الرابط الأونلاين للموبايل'));
+    $('btn-close-qr').addEventListener('click', () => $('qr-modal').classList.add('hidden'));
+    $('btn-show-vendor-qr').addEventListener('click', async () => {
+      try {
+        const res = await api('/api/vendor/qr');
+        const body = $('qr-modal-body');
+        body.innerHTML =
+          '<div style="padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--bg);">' +
+            '<strong style="color:var(--gold);display:block;margin-bottom:6px;">🌐 الرابط الأونلاين (من خارج البيت)</strong>' +
+            (res.tunnelQr
+              ? '<img src="' + res.tunnelQr + '" style="width:190px;height:190px;border-radius:10px;background:#fff;padding:6px;" /><div dir="ltr" style="font-size:0.74rem;word-break:break-all;margin-top:6px;color:var(--muted);">' + escapeHtml(res.tunnelUrl) + '</div>'
+              : '<p style="font-size:0.82rem;color:var(--muted);">فعّل "رابط التحكم من الموبايل أونلاين (Cloudflare Tunnel)" من أيقونة المفتاح الذهبي بجانب الساعة ليظهر QR الأونلاين هنا.</p>') +
+          '</div>' +
+          '<div style="padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--bg);">' +
+            '<strong style="color:var(--blue);display:block;margin-bottom:6px;">📶 واي فاي المنزل (LAN)</strong>' +
+            '<img src="' + res.lanQr + '" style="width:190px;height:190px;border-radius:10px;background:#fff;padding:6px;" />' +
+            '<div dir="ltr" style="font-size:0.74rem;word-break:break-all;margin-top:6px;color:var(--muted);">' + escapeHtml(res.lanUrl) + '</div>' +
+          '</div>';
+        $('qr-modal').classList.remove('hidden');
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+    $('btn-fill-check-url').addEventListener('click', () => {
+      const t = state.overview?.tunnelUrl;
+      if (t) {
+        $('kg-check-url').value = t;
+        toast('تم تعبئة رابط التحقق الأونلاين من النفق الحالي');
+      } else {
+        toast('شغّل رابط Cloudflare Tunnel أو أدخل رابط استضافة لوحة المطور الدائم');
+      }
+    });
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.dataset.tab;
+        ['keygen', 'subscribers', 'verify', 'core', 'security'].forEach((t) => {
+          $('tab-' + t).classList.toggle('hidden', t !== tab);
+        });
+        if (tab === 'core') loadCoreDefaults();
+        if (tab === 'subscribers') refreshAll();
+      });
+    });
+
+    document.querySelectorAll('#duration-chips .chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('#duration-chips .chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        state.selectedDuration = chip.dataset.days;
+        $('kg-custom-days').classList.toggle('hidden', state.selectedDuration !== 'custom');
+      });
+    });
+
+    $('btn-use-local-mid').addEventListener('click', () => {
+      if (state.overview?.localMachineId) {
+        $('kg-machine').value = state.overview.localMachineId;
+        toast('تم وضع كود هذا الجهاز: ' + state.overview.localMachineId);
+      }
+    });
+
+    $('keygen-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const alertEl = $('kg-alert');
+      alertEl.classList.add('hidden');
+      try {
+        const isLife = state.selectedDuration === 'lifetime';
+        const days = isLife ? undefined : Number(state.selectedDuration === 'custom' ? $('kg-custom-days').value : state.selectedDuration);
+        const res = await api('/api/vendor/licenses/generate', {
+          method: 'POST',
+          body: JSON.stringify({
+            officeName: $('kg-office').value.trim(),
+            contactName: $('kg-contact').value.trim(),
+            phone: $('kg-phone').value.trim(),
+            machineId: $('kg-machine').value.trim(),
+            plan: $('kg-plan').value,
+            days,
+            lifetime: isLife,
+            pricePaid: Number($('kg-price').value || 0),
+            maxUsers: parseOptNum('kg-max-users'),
+            maxDesktopDevices: parseOptNum('kg-max-desktop'),
+            maxMobileDevices: parseOptNum('kg-max-mobile'),
+            maxOfflineDays: parseOptNum('kg-offline-days'),
+            onlineCheckUrl: $('kg-check-url').value.trim(),
+            notes: $('kg-notes').value.trim()
+          })
+        });
+        state.lastGenerated = res;
+        $('kg-res-key').textContent = res.license.serialKey;
+        const expText = res.license.expiresAt === '9999-12-31' ? 'مدى الحياة' : res.license.expiresAt;
+        $('kg-res-meta').textContent = res.license.plan + ' • ينتهي: ' + expText;
+        $('kg-result').classList.remove('hidden');
+        const waPhone = normalizeWaPhone(res.subscriber.phone);
+        if (waPhone) {
+          $('btn-open-wa').href = 'https://wa.me/' + waPhone + '?text=' + encodeURIComponent(buildWhatsAppText({ ...res.subscriber, serialKey: res.license.serialKey, expiresAt: res.license.expiresAt }));
+          $('btn-open-wa').classList.remove('hidden');
+        } else {
+          $('btn-open-wa').classList.add('hidden');
+        }
+        toast('تم توليد السيريال بنجاح');
+        refreshAll();
+      } catch (err) {
+        alertEl.className = 'alert alert-err';
+        alertEl.textContent = err.message;
+        alertEl.classList.remove('hidden');
+      }
+    });
+
+    $('btn-copy-serial').addEventListener('click', () => copyText(state.lastGenerated?.license?.serialKey || '', 'تم نسخ السيريال'));
+    $('btn-copy-wa').addEventListener('click', () => {
+      if (!state.lastGenerated) return;
+      copyText(buildWhatsAppText({ ...state.lastGenerated.subscriber, serialKey: state.lastGenerated.license.serialKey, expiresAt: state.lastGenerated.license.expiresAt }), 'تم نسخ رسالة الواتساب جاهزة');
+    });
+    $('btn-activate-local').addEventListener('click', async () => {
+      if (!state.lastGenerated) return;
+      try {
+        const res = await api('/api/vendor/licenses/activate-local', {
+          method: 'POST',
+          body: JSON.stringify({ serialKey: state.lastGenerated.license.serialKey })
+        });
+        toast('تم تفعيل النسخة المحلية بنجاح: ' + res.plan);
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    $('sub-search').addEventListener('input', refreshAll);
+    $('sub-status-filter').addEventListener('change', refreshAll);
+
+    $('sub-tbody').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-act]');
+      if (!btn) return;
+      const id = btn.dataset.id;
+      const act = btn.dataset.act;
+      const sub = state.subscribers.find((x) => x.id === id);
+      if (!sub) return;
+      try {
+        if (act === 'renew-365' || act === 'renew-30') {
+          const days = act === 'renew-365' ? 365 : 30;
+          const res = await api('/api/vendor/licenses/generate', {
+            method: 'POST',
+            body: JSON.stringify({ subscriberId: sub.id, machineId: sub.machineId, plan: 'PRO', days, officeName: sub.officeName })
+          });
+          copyText(res.license.serialKey, 'تم التجديد لمدة ' + days + ' يوم ونسخ السيريال!');
+          refreshAll();
+        } else if (act === 'copy-wa') {
+          copyText(buildWhatsAppText(sub), 'تم نسخ رسالة واتساب للمشترك');
+        } else if (act === 'toggle') {
+          const nextStatus = sub.status === 'suspended' ? (sub.plan === 'TRIAL' ? 'trial' : 'active') : 'suspended';
+          await api('/api/vendor/subscribers/' + id + '/status', { method: 'POST', body: JSON.stringify({ status: nextStatus }) });
+          toast(nextStatus === 'suspended' ? 'تم إيقاف المشترك' : 'تم تفعيل المشترك');
+          refreshAll();
+        } else if (act === 'edit') {
+          $('ed-id').value = sub.id;
+          $('ed-office').value = sub.officeName;
+          $('ed-contact').value = sub.contactName;
+          $('ed-phone').value = sub.phone;
+          $('ed-machine').value = sub.machineId;
+          $('ed-plan').value = sub.plan;
+          $('ed-status').value = sub.status;
+          $('ed-expires').value = sub.expiresAt === '9999-12-31' ? '' : sub.expiresAt;
+          $('ed-price').value = sub.pricePaid;
+          $('ed-max-users').value = sub.maxUsers == null ? '' : sub.maxUsers;
+          $('ed-max-desktop').value = sub.maxDesktopDevices == null ? '' : sub.maxDesktopDevices;
+          $('ed-max-mobile').value = sub.maxMobileDevices == null ? '' : sub.maxMobileDevices;
+          $('ed-offline-days').value = sub.maxOfflineDays == null ? '' : sub.maxOfflineDays;
+          $('ed-check-url').value = sub.onlineCheckUrl || '';
+          $('ed-notes').value = sub.notes;
+          $('edit-modal').classList.remove('hidden');
+        } else if (act === 'del') {
+          if (!confirm('حذف المشترك "' + sub.officeName + '"؟')) return;
+          await api('/api/vendor/subscribers/' + id, { method: 'DELETE' });
+          toast('تم حذف المشترك');
+          refreshAll();
+        }
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    const closeModal = () => $('edit-modal').classList.add('hidden');
+    $('btn-close-modal').addEventListener('click', closeModal);
+    $('btn-cancel-modal').addEventListener('click', closeModal);
+    $('edit-sub-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/vendor/subscribers/' + $('ed-id').value, {
+          method: 'PUT',
+          body: JSON.stringify({
+            officeName: $('ed-office').value.trim(),
+            contactName: $('ed-contact').value.trim(),
+            phone: $('ed-phone').value.trim(),
+            machineId: $('ed-machine').value.trim(),
+            plan: $('ed-plan').value,
+            status: $('ed-status').value,
+            expiresAt: $('ed-expires').value || '9999-12-31',
+            pricePaid: Number($('ed-price').value || 0),
+            maxUsers: parseOptNum('ed-max-users'),
+            maxDesktopDevices: parseOptNum('ed-max-desktop'),
+            maxMobileDevices: parseOptNum('ed-max-mobile'),
+            maxOfflineDays: parseOptNum('ed-offline-days'),
+            onlineCheckUrl: $('ed-check-url').value.trim(),
+            notes: $('ed-notes').value.trim()
+          })
+        });
+        closeModal();
+        toast('تم تحديث بيانات المشترك');
+        refreshAll();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    $('verify-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const box = $('verify-result');
+      box.classList.remove('hidden');
+      try {
+        const res = await api('/api/vendor/licenses/verify', {
+          method: 'POST',
+          body: JSON.stringify({ serialKey: $('verify-input').value.trim() })
+        });
+        const badge = res.signatureValid
+          ? (res.expired ? '<span class="badge b-expired">توقيع صحيح لكنه منتهي</span>' : '<span class="badge b-active">مفتاح أصلي وصالح ✓</span>')
+          : '<span class="badge b-suspended">مفتاح غير صالح أو مزوّر ✗</span>';
+        box.innerHTML = badge +
+          '<div class="grid-2" style="margin-top:10px;font-size:0.86rem;">' +
+          '<div><strong>كود الجهاز:</strong> <code dir="ltr" style="display:inline;padding:2px 6px;">' + escapeHtml(res.machineId || '—') + '</code></div>' +
+          '<div><strong>الباقة:</strong> ' + escapeHtml(res.plan || '—') + '</div>' +
+          '<div><strong>تاريخ الإصدار:</strong> ' + escapeHtml(res.issuedAt || '—') + '</div>' +
+          '<div><strong>تاريخ الانتهاء:</strong> ' + escapeHtml(res.expiresAt === '9999-12-31' ? 'مدى الحياة' : (res.expiresAt || '—')) + '</div>' +
+          '<div><strong>حد المستخدمين:</strong> ' + escapeHtml(res.maxUsers == null ? 'غير محدود' : String(res.maxUsers)) + '</div>' +
+          '<div><strong>الكمبيوتر / الموبايل:</strong> ' + escapeHtml((res.maxDesktopDevices == null ? '∞' : String(res.maxDesktopDevices)) + ' PC / ' + (res.maxMobileDevices == null ? '∞' : (res.maxMobileDevices === 0 ? 'ممنوع' : String(res.maxMobileDevices))) + ' موبايل') + '</div>' +
+          '<div><strong>حد العمل بدون نت:</strong> ' + escapeHtml(res.maxOfflineDays == null ? 'غير مقيد' : (res.maxOfflineDays === 0 ? 'اتصال دائم' : (res.maxOfflineDays + ' يوم'))) + '</div>' +
+          '<div><strong>رابط التحقق الأونلاين:</strong> <span dir="ltr">' + escapeHtml(res.onlineCheckUrl || '—') + '</span></div>' +
+          '</div>' + (res.error ? '<p style="color:var(--danger);margin:8px 0 0;">' + escapeHtml(res.error) + '</p>' : '');
+      } catch (err) {
+        box.innerHTML = '<span style="color:var(--danger);">' + escapeHtml(err.message) + '</span>';
+      }
+    });
+
+    $('core-themes-grid').addEventListener('click', (e) => {
+      const card = e.target.closest('.theme-card');
+      if (!card) return;
+      state.coreThemeId = card.dataset.themeId;
+      renderCoreThemes();
+    });
+
+    const splitLines = (v) => String(v || '').split(/\\r?\\n/).map((x) => x.trim()).filter(Boolean);
+
+    $('core-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const alertEl = $('core-alert');
+      alertEl.classList.add('hidden');
+      const degLines = splitLines($('c-degrees').value);
+      const litigationDegrees = [];
+      const appealDefaultDays = {};
+      for (const line of degLines) {
+        const [namePart, daysPart] = line.split('=');
+        const name = (namePart || '').trim();
+        if (!name) continue;
+        litigationDegrees.push(name);
+        const days = Number((daysPart ?? '40').trim());
+        appealDefaultDays[name] = Number.isFinite(days) && days >= 0 ? Math.round(days) : 40;
+      }
+      try {
+        await api('/api/vendor/system-core', {
+          method: 'PUT',
+          body: JSON.stringify({
+            productName: $('c-productName').value.trim(),
+            productShortTitle: $('c-productShortTitle').value.trim(),
+            productSubtitle: $('c-productSubtitle').value.trim(),
+            productVersion: $('c-productVersion').value.trim(),
+            developerName: $('c-devName').value.trim(),
+            developerPhone: $('c-devPhone').value.trim(),
+            defaultThemeId: state.coreThemeId,
+            defaultOfficeName: $('c-officeName').value.trim(),
+            defaultCounselorName: $('c-counselor').value.trim(),
+            defaultOfficeSubtitle: 'للمحاماة والتحكيم والاستشارات القانونية',
+            defaultOfficeAddress: 'جمهورية مصر العربية',
+            trialLimits: {
+              cases: Number($('t-cases').value || 10),
+              clients: Number($('t-clients').value || 10),
+              poas: Number($('t-poas').value || 10),
+              adminWorks: Number($('t-works').value || 10),
+              users: Number($('t-users').value || 1)
+            },
+            caseTypes: splitLines($('c-caseTypes').value),
+            personalStatusCaseTypes: splitLines($('c-personalTypes').value),
+            litigationDegrees,
+            appealDefaultDays,
+            poaTypes: splitLines($('c-poaTypes').value),
+            adminWorkTypes: splitLines($('c-workTypes').value),
+            docCategories: splitLines($('c-docCats').value),
+            paymentMethods: splitLines($('c-payMethods').value)
+          })
+        });
+        alertEl.className = 'alert alert-ok';
+        alertEl.textContent = 'تم حفظ تعديلات أساس النظام بنجاح! اضغط (بناء وتحديث نسخة العميل) لإصدار نسخة محدثة.';
+        alertEl.classList.remove('hidden');
+      } catch (err) {
+        alertEl.className = 'alert alert-err';
+        alertEl.textContent = err.message;
+        alertEl.classList.remove('hidden');
+      }
+    });
+
+    async function pollBuildStatus() {
+      try {
+        const s = await api('/api/vendor/build-client/status');
+        $('build-log-wrap').classList.remove('hidden');
+        $('build-status-label').textContent = s.running
+          ? '⏳ جارٍ بناء وتحديث نسخة العميل...'
+          : (s.lastExitCode === 0 ? '✅ اكتمل بناء نسخة العميل بنجاح!' : '⚠️ توقف البناء (كود ' + s.lastExitCode + ')');
+        $('build-log').textContent = s.logs || '';
+        $('btn-build-client').disabled = s.running;
+        if (!s.running && state.buildPollTimer) {
+          clearInterval(state.buildPollTimer);
+          state.buildPollTimer = null;
+        }
+      } catch {}
+    }
+
+    $('btn-build-client').addEventListener('click', async () => {
+      try {
+        await api('/api/vendor/build-client', { method: 'POST' });
+        toast('بدأ بناء نسخة العميل...');
+        pollBuildStatus();
+        if (!state.buildPollTimer) state.buildPollTimer = setInterval(pollBuildStatus, 1500);
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    $('pass-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const alertEl = $('sec-alert');
+      alertEl.classList.add('hidden');
+      if ($('sec-new').value !== $('sec-conf').value) {
+        alertEl.className = 'alert alert-err';
+        alertEl.textContent = 'تأكيد كلمة المرور غير متطابق';
+        alertEl.classList.remove('hidden');
+        return;
+      }
+      try {
+        await api('/api/vendor/auth/change-password', {
+          method: 'POST',
+          body: JSON.stringify({ currentPassword: $('sec-cur').value, newPassword: $('sec-new').value })
+        });
+        $('pass-form').reset();
+        alertEl.className = 'alert alert-ok';
+        alertEl.textContent = 'تم تحديث كلمة مرور لوحة المالك بنجاح';
+        alertEl.classList.remove('hidden');
+      } catch (err) {
+        alertEl.className = 'alert alert-err';
+        alertEl.textContent = err.message;
+        alertEl.classList.remove('hidden');
+      }
+    });
+
+    (async function boot() {
+      try {
+        const me = await api('/api/vendor/auth/me');
+        if (me.authenticated && me.user) {
+          showApp(me.user);
+        } else {
+          showLogin();
+        }
+      } catch {
+        showLogin();
+      }
+    })();
+  </script>
+</body>
+</html>`;
+}
