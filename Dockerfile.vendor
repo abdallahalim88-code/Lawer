@@ -20,6 +20,7 @@ RUN ./node_modules/.bin/esbuild vendor-studio/server.ts \
   --target=node24 \
   --minify \
   --external:node:* \
+  --banner:js="import { createRequire as __sanadCreateRequire } from 'node:module'; const require = __sanadCreateRequire(import.meta.url);" \
   --outfile=/build/vendor-server.mjs
 
 FROM node:24-slim AS runner

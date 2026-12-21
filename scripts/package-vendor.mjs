@@ -101,6 +101,7 @@ execFileSync(
     '--target=node24',
     '--minify',
     '--external:node:*',
+    "--banner:js=import { createRequire as __sanadCreateRequire } from 'node:module'; const require = __sanadCreateRequire(import.meta.url);",
     `--outfile=${path.join(outDir, 'app', 'vendor-server.mjs')}`
   ],
   { cwd: rootDir, stdio: 'inherit' }

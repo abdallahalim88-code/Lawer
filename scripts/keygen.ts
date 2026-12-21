@@ -314,7 +314,10 @@ async function runCli() {
   }
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+const isMain =
+  Boolean(process.argv[1]) &&
+  /^keygen\./i.test(path.basename(process.argv[1])) &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
   runCli().catch((err) => {
     console.error('Keygen Error:', err instanceof Error ? err.message : err);
