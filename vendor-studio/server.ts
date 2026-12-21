@@ -582,7 +582,7 @@ function detectProjectRoot(): string | null {
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
-  const port = Number(process.env.VENDOR_PORT || '3099') || 3099;
+  const port = Number(process.env.VENDOR_PORT || process.env.PORT || '3099') || 3099;
   const host = process.env.VENDOR_HOST || '0.0.0.0';
   const projectRoot = detectProjectRoot();
   const dbPath =
