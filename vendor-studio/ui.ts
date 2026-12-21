@@ -3,17 +3,30 @@ export function renderVendorStudioHtml(): string {
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#08101c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="مطور سند" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
   <title>لوحة المطور ومالك النظام | Sanad Vendor Studio</title>
   <style>
-    :root {
+    :root, :root[data-theme="obsidian-dark"] {
+      color-scheme: dark;
       --bg: #08101c;
+      --bg-glow: #12243e;
       --surface: #101b2d;
       --surface-2: #16253d;
+      --input-bg: #08101c;
+      --code-bg: #050b14;
       --border: #253858;
       --border-strong: #38517c;
       --gold: #d4a84f;
       --gold-dim: rgba(212, 168, 79, 0.16);
+      --gold-ink: #091220;
       --ink: #eef3fa;
       --muted: #97a9c4;
       --success: #34d399;
@@ -23,18 +36,151 @@ export function renderVendorStudioHtml(): string {
       --warn: #fbbf24;
       --warn-bg: rgba(245, 158, 11, 0.15);
       --blue: #60a5fa;
+      --th-bg: rgba(0, 0, 0, 0.18);
+      --chip-bg: rgba(8, 16, 28, 0.65);
       --radius: 12px;
       --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    :root[data-theme="classic-navy"] {
+      color-scheme: light;
+      --bg: #f1f4f8;
+      --bg-glow: #dde6f2;
+      --surface: #ffffff;
+      --surface-2: #e8eef6;
+      --input-bg: #f8fafc;
+      --code-bg: #0f2440;
+      --border: #cbd6e4;
+      --border-strong: #9fb2c9;
+      --gold: #9a7028;
+      --gold-dim: rgba(168, 130, 68, 0.16);
+      --gold-ink: #ffffff;
+      --ink: #11243d;
+      --muted: #4c6078;
+      --success: #0e6240;
+      --success-bg: #e5f6ee;
+      --danger: #a12525;
+      --danger-bg: #fdecec;
+      --warn: #8f560b;
+      --warn-bg: #fdf3df;
+      --blue: #1d4ed8;
+      --th-bg: #edf2f8;
+      --chip-bg: #eef3f9;
+      --shadow: 0 8px 24px rgba(17, 36, 61, 0.08);
+    }
+    :root[data-theme="emerald-court"] {
+      color-scheme: light;
+      --bg: #e9f3ee;
+      --bg-glow: #cfe5da;
+      --surface: #ffffff;
+      --surface-2: #e1efe8;
+      --input-bg: #f4faf7;
+      --code-bg: #0c2f24;
+      --border: #bed8cb;
+      --border-strong: #8fb8a3;
+      --gold: #0f5f46;
+      --gold-dim: rgba(15, 95, 70, 0.14);
+      --gold-ink: #ffffff;
+      --ink: #0b2c22;
+      --muted: #396253;
+      --success: #0f6342;
+      --success-bg: #e1f5ec;
+      --danger: #a12525;
+      --danger-bg: #fdecec;
+      --warn: #8d5c0b;
+      --warn-bg: #fdf4e0;
+      --blue: #0e6246;
+      --th-bg: #e5f1eb;
+      --chip-bg: #e8f3ed;
+      --shadow: 0 8px 24px rgba(15, 59, 46, 0.09);
+    }
+    :root[data-theme="burgundy-royal"] {
+      color-scheme: light;
+      --bg: #f5eaee;
+      --bg-glow: #e9d1da;
+      --surface: #ffffff;
+      --surface-2: #f1dfe6;
+      --input-bg: #fcf6f8;
+      --code-bg: #360d1a;
+      --border: #dec4ce;
+      --border-strong: #c298a7;
+      --gold: #7c223c;
+      --gold-dim: rgba(124, 34, 60, 0.13);
+      --gold-ink: #ffffff;
+      --ink: #380f1c;
+      --muted: #6f4250;
+      --success: #116241;
+      --success-bg: #e5f6ee;
+      --danger: #9f1f2b;
+      --danger-bg: #fce9ec;
+      --warn: #8e5a12;
+      --warn-bg: #fcf2df;
+      --blue: #6e223a;
+      --th-bg: #f3e4ea;
+      --chip-bg: #f5eaee;
+      --shadow: 0 8px 24px rgba(74, 20, 36, 0.09);
+    }
+    :root[data-theme="slate-modern"] {
+      color-scheme: light;
+      --bg: #eaf0f7;
+      --bg-glow: #d4e2f3;
+      --surface: #ffffff;
+      --surface-2: #e2ebf7;
+      --input-bg: #f6f9fd;
+      --code-bg: #0f172a;
+      --border: #c6d5e7;
+      --border-strong: #9cb4d1;
+      --gold: #1d4ed8;
+      --gold-dim: rgba(29, 78, 216, 0.12);
+      --gold-ink: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --success: #0e6240;
+      --success-bg: #e5f6ee;
+      --danger: #a12525;
+      --danger-bg: #fdecec;
+      --warn: #925408;
+      --warn-bg: #fef3c7;
+      --blue: #2563eb;
+      --th-bg: #e9f0f9;
+      --chip-bg: #edf3fb;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+    :root[data-theme="sand-ivory"] {
+      color-scheme: light;
+      --bg: #f5ecde;
+      --bg-glow: #e8d8bd;
+      --surface: #fffdf9;
+      --surface-2: #efe3cf;
+      --input-bg: #faf4ea;
+      --code-bg: #2c1d13;
+      --border: #dccab0;
+      --border-strong: #c0a47d;
+      --gold: #8c5920;
+      --gold-dim: rgba(161, 104, 38, 0.14);
+      --gold-ink: #ffffff;
+      --ink: #2f1f14;
+      --muted: #6e523d;
+      --success: #146342;
+      --success-bg: #e6f5ed;
+      --danger: #9f2222;
+      --danger-bg: #fceaea;
+      --warn: #8c5309;
+      --warn-bg: #fdf1d9;
+      --blue: #704926;
+      --th-bg: #f1e6d5;
+      --chip-bg: #f5ebdc;
+      --shadow: 0 8px 24px rgba(60, 42, 30, 0.09);
     }
     * { box-sizing: border-box; }
     html, body {
       margin: 0;
       padding: 0;
-      background: radial-gradient(circle at top right, #12243e 0%, var(--bg) 52%);
+      background: radial-gradient(circle at top right, var(--bg-glow) 0%, var(--bg) 55%);
       color: var(--ink);
       font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
       line-height: 1.55;
       min-height: 100vh;
+      transition: background 0.2s ease, color 0.2s ease;
     }
     button, input, select, textarea { font-family: inherit; font-size: 0.92rem; }
     .hidden { display: none !important; }
@@ -105,7 +251,7 @@ export function renderVendorStudioHtml(): string {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: rgba(8, 16, 28, 0.65);
+      background: var(--chip-bg);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 5px 10px;
@@ -186,7 +332,7 @@ export function renderVendorStudioHtml(): string {
     .field label { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
     .field input, .field select, .field textarea {
       width: 100%;
-      background: var(--bg);
+      background: var(--input-bg);
       color: var(--ink);
       border: 1px solid var(--border-strong);
       border-radius: 9px;
@@ -212,7 +358,7 @@ export function renderVendorStudioHtml(): string {
     .btn:active { transform: scale(0.98); }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-sm { padding: 6px 10px; font-size: 0.8rem; }
-    .btn-gold { background: linear-gradient(135deg, #d4a84f, #b0822a); color: #091220; }
+    .btn-gold { background: var(--gold); color: var(--gold-ink); }
     .btn-secondary { background: var(--surface-2); border-color: var(--border-strong); color: var(--ink); }
     .btn-success { background: var(--success-bg); border-color: rgba(52, 211, 153, 0.45); color: var(--success); }
     .btn-danger { background: var(--danger-bg); border-color: rgba(248, 113, 113, 0.45); color: var(--danger); }
@@ -240,7 +386,8 @@ export function renderVendorStudioHtml(): string {
     .alert-ok { background: var(--success-bg); border-color: rgba(52, 211, 153, 0.4); color: var(--success); }
     .alert-err { background: var(--danger-bg); border-color: rgba(248, 113, 113, 0.4); color: var(--danger); }
     .serial-box {
-      background: #050b14;
+      background: var(--code-bg);
+      color: #eef3fa;
       border: 1px dashed var(--gold);
       border-radius: 12px;
       padding: 14px;
@@ -251,17 +398,17 @@ export function renderVendorStudioHtml(): string {
       direction: ltr;
       word-break: break-all;
       font-family: Consolas, monospace;
-      color: var(--gold);
+      color: #f4d284;
       font-size: 0.86rem;
       margin: 8px 0 12px;
-      background: rgba(255,255,255,0.03);
+      background: rgba(255,255,255,0.06);
       padding: 10px;
       border-radius: 8px;
     }
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 0.84rem; min-width: 720px; }
     th, td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: start; vertical-align: middle; }
-    th { color: var(--muted); font-weight: 700; background: rgba(0, 0, 0, 0.18); }
+    th { color: var(--muted); font-weight: 700; background: var(--th-bg); }
     .badge {
       display: inline-flex;
       align-items: center;
@@ -343,10 +490,44 @@ export function renderVendorStudioHtml(): string {
       z-index: 300;
       box-shadow: var(--shadow);
     }
-    @media (max-width: 640px) {
-      .wrap { padding: 10px; }
+    .vendor-bottom-nav { display: none; }
+    @media (max-width: 720px) {
+      .wrap { padding: 10px 10px 84px; }
       .card { padding: 14px; }
       .topbar { padding: 12px; }
+      .vendor-bottom-nav {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        z-index: 150;
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        background: var(--surface);
+        border-top: 1px solid var(--border-strong);
+        box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.16);
+        padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+      }
+      .vendor-bottom-btn {
+        border: none;
+        background: transparent;
+        color: var(--muted);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        padding: 6px 2px;
+        border-radius: 8px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .vendor-bottom-btn .ico { font-size: 1.08rem; line-height: 1; }
+      .vendor-bottom-btn.active {
+        color: var(--gold);
+        background: var(--gold-dim);
+      }
     }
   </style>
 </head>
@@ -379,6 +560,15 @@ export function renderVendorStudioHtml(): string {
         </div>
       </div>
       <div class="row-actions">
+        <select id="vendor-theme-select" aria-label="تغيير ثيم لوحة المطور" style="background:var(--surface-2);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:6px 10px;font-weight:700;font-size:0.82rem;cursor:pointer;">
+          <option value="obsidian-dark">🌙 الوضع الليلي</option>
+          <option value="classic-navy">🏛️ الكحلي الملكي</option>
+          <option value="emerald-court">⚖️ الأخضر القضائي</option>
+          <option value="burgundy-royal">👑 العنابي الملكي</option>
+          <option value="slate-modern">💼 الرمادي الدبلوماسي</option>
+          <option value="sand-ivory">📜 العاجي الدافئ</option>
+        </select>
+        <button type="button" class="btn btn-gold btn-sm" id="btn-install-vendor">📲 تثبيت كتطبيق</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh">تحديث</button>
         <button type="button" class="btn btn-danger btn-sm" id="btn-logout">خروج</button>
       </div>
@@ -726,17 +916,61 @@ export function renderVendorStudioHtml(): string {
     </div>
   </div>
 
+  <!-- Install App Guide Modal -->
+  <div id="install-modal" class="modal-bg hidden">
+    <div class="modal-box">
+      <div class="card-header">
+        <h2>📲 تثبيت لوحة المطور كتطبيق على الموبايل</h2>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-close-install">إغلاق</button>
+      </div>
+      <div style="font-size:0.9rem;line-height:1.75;">
+        <p style="margin-top:0;"><strong>على أندرويد (Chrome):</strong> افتح رابط لوحة المطور من Chrome ← اضغط <strong>⋮</strong> ← اختر <strong>«تثبيت التطبيق» (Install App)</strong> أو <strong>«إضافة إلى الشاشة الرئيسية»</strong>.</p>
+        <p><strong>على آيفون (Safari):</strong> افتح الرابط من Safari ← اضغط زر <strong>المشاركة</strong> أسفل الشاشة ← اختر <strong>«إضافة إلى الشاشة الرئيسية»</strong> ← <strong>إضافة</strong>.</p>
+        <div class="alert alert-ok" style="margin-bottom:0;">ستظهر اللوحة بأيقونة المفتاح الذهبي <strong>مطور سند</strong> على شاشة هاتفك بوضع ملء الشاشة وشريط تنقل سفلي سريع.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation Bar -->
+  <nav id="vendor-bottom-nav" class="vendor-bottom-nav hidden" aria-label="تنقل لوحة المطور للموبايل">
+    <button type="button" class="vendor-bottom-btn active" data-tab="keygen"><span class="ico">🔑</span><span>السيريال</span></button>
+    <button type="button" class="vendor-bottom-btn" data-tab="subscribers"><span class="ico">👥</span><span>المشتركين</span></button>
+    <button type="button" class="vendor-bottom-btn" data-tab="verify"><span class="ico">🛡️</span><span>فحص</span></button>
+    <button type="button" class="vendor-bottom-btn" data-tab="core"><span class="ico">⚙️</span><span>النظام</span></button>
+    <button type="button" class="vendor-bottom-btn" data-tab="security"><span class="ico">🔒</span><span>الأمان</span></button>
+  </nav>
+
   <div id="toast" class="toast hidden"></div>
 
   <script>
     const THEMES = [
-      { id: 'classic-navy', name: 'الكحلي الملكي', c1: '#11243d', c2: '#a88244', c3: '#f6f5f0' },
-      { id: 'emerald-court', name: 'الأخضر القضائي', c1: '#0f3b2e', c2: '#c49a3c', c3: '#f3f7f4' },
-      { id: 'burgundy-royal', name: 'العنابي الملكي', c1: '#4a1424', c2: '#c59246', c3: '#faf5f6' },
-      { id: 'slate-modern', name: 'الرمادي الدبلوماسي', c1: '#1e293b', c2: '#2563eb', c3: '#f1f5f9' },
-      { id: 'obsidian-dark', name: 'الوضع الليلي', c1: '#0f172a', c2: '#d4a84f', c3: '#0b1220' },
-      { id: 'sand-ivory', name: 'العاجي الدافئ', c1: '#3c2a1e', c2: '#b47b38', c3: '#faf6ef' }
+      { id: 'obsidian-dark', name: 'الوضع الليلي', c1: '#0f172a', c2: '#d4a84f', c3: '#08101c', bar: '#08101c' },
+      { id: 'classic-navy', name: 'الكحلي الملكي', c1: '#11243d', c2: '#a88244', c3: '#f6f5f0', bar: '#11243d' },
+      { id: 'emerald-court', name: 'الأخضر القضائي', c1: '#0f3b2e', c2: '#c49a3c', c3: '#f3f7f4', bar: '#0f3b2e' },
+      { id: 'burgundy-royal', name: 'العنابي الملكي', c1: '#4a1424', c2: '#c59246', c3: '#faf5f6', bar: '#4a1424' },
+      { id: 'slate-modern', name: 'الرمادي الدبلوماسي', c1: '#1e293b', c2: '#2563eb', c3: '#f1f5f9', bar: '#1e293b' },
+      { id: 'sand-ivory', name: 'العاجي الدافئ', c1: '#3c2a1e', c2: '#b47b38', c3: '#faf6ef', bar: '#3c2a1e' }
     ];
+
+    function applyVendorTheme(themeId, persist = true) {
+      const matched = THEMES.find((t) => t.id === themeId) || THEMES[0];
+      document.documentElement.setAttribute('data-theme', matched.id);
+      const sel = $('vendor-theme-select');
+      if (sel) sel.value = matched.id;
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', matched.bar);
+      if (persist) {
+        try { localStorage.setItem('sanad_vendor_theme', matched.id); } catch {}
+      }
+      return matched;
+    }
+
+    try {
+      const savedVendorTheme = localStorage.getItem('sanad_vendor_theme');
+      applyVendorTheme(savedVendorTheme || 'obsidian-dark', false);
+    } catch {
+      applyVendorTheme('obsidian-dark', false);
+    }
 
     let state = {
       overview: null,
@@ -776,12 +1010,14 @@ export function renderVendorStudioHtml(): string {
     function showLogin() {
       $('login-view').classList.remove('hidden');
       $('app-view').classList.add('hidden');
+      const bn = $('vendor-bottom-nav'); if (bn) bn.classList.add('hidden');
     }
 
     function showApp(user) {
       $('owner-name-label').textContent = user.fullName || user.username;
       $('login-view').classList.add('hidden');
       $('app-view').classList.remove('hidden');
+      const bn = $('vendor-bottom-nav'); if (bn) bn.classList.remove('hidden');
       refreshAll();
     }
 
@@ -1011,18 +1247,59 @@ export function renderVendorStudioHtml(): string {
       }
     });
 
-    document.querySelectorAll('.tab-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        const tab = btn.dataset.tab;
-        ['keygen', 'subscribers', 'verify', 'core', 'security'].forEach((t) => {
-          $('tab-' + t).classList.toggle('hidden', t !== tab);
-        });
-        if (tab === 'core') loadCoreDefaults();
-        if (tab === 'subscribers') refreshAll();
+    function switchVendorTab(tab) {
+      document.querySelectorAll('.tab-btn, .vendor-bottom-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.tab === tab);
       });
+      ['keygen', 'subscribers', 'verify', 'core', 'security'].forEach((t) => {
+        $('tab-' + t).classList.toggle('hidden', t !== tab);
+      });
+      if (tab === 'core') loadCoreDefaults();
+      if (tab === 'subscribers') refreshAll();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    document.querySelectorAll('.tab-btn, .vendor-bottom-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchVendorTab(btn.dataset.tab));
     });
+
+    $('vendor-theme-select').addEventListener('change', (e) => {
+      const m = applyVendorTheme(e.target.value, true);
+      toast('تم تطبيق ثيم: ' + m.name);
+    });
+
+    let deferredVendorPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredVendorPrompt = e;
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredVendorPrompt = null;
+      const ib = $('btn-install-vendor');
+      if (ib) ib.classList.add('hidden');
+      toast('تم تثبيت تطبيق مطور سند بنجاح');
+    });
+    if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
+      const ib = $('btn-install-vendor');
+      if (ib) ib.classList.add('hidden');
+    }
+    $('btn-install-vendor').addEventListener('click', async () => {
+      if (deferredVendorPrompt) {
+        deferredVendorPrompt.prompt();
+        const choice = await deferredVendorPrompt.userChoice.catch(() => ({ outcome: 'dismissed' }));
+        deferredVendorPrompt = null;
+        if (choice.outcome === 'accepted') toast('جارٍ تثبيت تطبيق مطور سند...');
+        return;
+      }
+      $('install-modal').classList.remove('hidden');
+    });
+    $('btn-close-install').addEventListener('click', () => $('install-modal').classList.add('hidden'));
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+      });
+    }
 
     document.querySelectorAll('#duration-chips .chip').forEach((chip) => {
       chip.addEventListener('click', () => {
@@ -1224,7 +1501,9 @@ export function renderVendorStudioHtml(): string {
       const card = e.target.closest('.theme-card');
       if (!card) return;
       state.coreThemeId = card.dataset.themeId;
+      const matched = applyVendorTheme(state.coreThemeId, true);
       renderCoreThemes();
+      toast('تم تطبيق ومعاينة ثيم "' + matched.name + '" — اضغط حفظ لتعيينه افتراضياً للعملاء الجدد');
     });
 
     const splitLines = (v) => String(v || '').split(/\\r?\\n/).map((x) => x.trim()).filter(Boolean);

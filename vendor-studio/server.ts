@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { getMachineId } from '../server/src/db/license.ts';
 import { createVendorDatabase, VendorError, VendorRepository } from './db.ts';
+import { VENDOR_ICON_192_PNG, VENDOR_ICON_512_PNG } from './icons.ts';
 import {
   activateLocalClientDatabase,
   inspectSerialKey,
@@ -352,6 +353,80 @@ export function createVendorServer(
     try {
       const method = req.method ?? 'GET';
       const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+
+      // Public PWA assets (manifest, service worker, icons) so Vendor Studio installs as a Mobile App
+      if (method === 'GET' && reqUrl.pathname === '/manifest.webmanifest') {
+        const manifest = {
+          name: 'لوحة المطور — سند سيستم',
+          short_name: 'مطور سند',
+          description: 'لوحة التحكم الخاصة بمالك ومطور برنامج سند سيستم',
+          start_url: '/',
+          scope: '/',
+          display: 'standalone',
+          orientation: 'portrait-primary',
+          dir: 'rtl',
+          lang: 'ar',
+          theme_color: '#08101c',
+          background_color: '#08101c',
+          icons: [
+            { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+          ]
+        };
+        res.writeHead(200, {
+          'Content-Type': 'application/manifest+json; charset=utf-8',
+          'Cache-Control': 'no-cache'
+        });
+        res.end(JSON.stringify(manifest));
+        return;
+      }
+
+      if (method === 'GET' && reqUrl.pathname === '/sw.js') {
+        const sw = `
+const CACHE_NAME = 'sanad-vendor-v1';
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(['/manifest.webmanifest', '/icon-192.png'])).catch(() => undefined));
+  self.skipWaiting();
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))));
+  self.clients.claim();
+});
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const u = new URL(req.url);
+  if (u.origin !== self.location.origin || u.pathname.startsWith('/api')) return;
+  e.respondWith(
+    fetch(req).then((r) => {
+      if (r && r.status === 200 && r.type === 'basic') {
+        const cl = r.clone();
+        caches.open(CACHE_NAME).then((c) => c.put(req, cl)).catch(() => undefined);
+      }
+      return r;
+    }).catch(() => caches.match(req).then((m) => m || caches.match('/')))
+  );
+});
+`;
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'no-cache'
+        });
+        res.end(sw);
+        return;
+      }
+
+      if (method === 'GET' && reqUrl.pathname === '/icon-192.png') {
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+        res.end(VENDOR_ICON_192_PNG);
+        return;
+      }
+
+      if (method === 'GET' && reqUrl.pathname === '/icon-512.png') {
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+        res.end(VENDOR_ICON_512_PNG);
+        return;
+      }
 
       if (method === 'OPTIONS' && reqUrl.pathname === '/api/public/license-check') {
         res.writeHead(204, {

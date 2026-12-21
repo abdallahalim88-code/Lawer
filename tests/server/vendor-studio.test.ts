@@ -18,10 +18,23 @@ describe('Sanad Vendor Studio (Private Owner Dashboard)', () => {
       assert.equal(dispatch('GET', '/api/vendor/overview').statusCode, 401);
       assert.equal(dispatch('GET', '/api/vendor/subscribers').statusCode, 401);
 
-      // Serves standalone HTML dashboard
+      // Serves standalone HTML dashboard with all 6 live themes, PWA manifest, install button & mobile bottom nav
       const htmlRes = dispatch('GET', '/');
       assert.equal(htmlRes.statusCode, 200);
       assert.ok(htmlRes.html?.includes('Sanad Vendor Studio'));
+      assert.ok(htmlRes.html?.includes('rel="manifest" href="/manifest.webmanifest"'));
+      assert.ok(htmlRes.html?.includes('vendor-bottom-nav'));
+      assert.ok(htmlRes.html?.includes('btn-install-vendor'));
+      for (const themeId of [
+        'obsidian-dark',
+        'classic-navy',
+        'emerald-court',
+        'burgundy-royal',
+        'slate-modern',
+        'sand-ivory'
+      ]) {
+        assert.ok(htmlRes.html?.includes(`data-theme="${themeId}"`), `missing theme ${themeId}`);
+      }
 
       // Bad password rejected
       assert.equal(

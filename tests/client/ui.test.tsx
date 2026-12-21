@@ -1417,6 +1417,13 @@ describe('Arabic RTL Law Office Production UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'إعادة التحقق من الاشتراك عبر الإنترنت الآن' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'الموبايل QR' })).toBeInTheDocument();
+      expect(screen.getByRole('navigation', { name: 'التنقل السريع للموبايل' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'تثبيت التطبيق' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'تثبيت التطبيق' }));
+    await waitFor(() => {
+      expect(screen.getByText('تثبيت سند سيستم كتطبيق على الموبايل')).toBeInTheDocument();
     });
   });
 });

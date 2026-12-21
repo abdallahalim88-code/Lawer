@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  APP_THEMES,
   DEFAULT_OFFICE_BRANDING,
   hasUserPermission,
   normalizeThemeId,
@@ -60,6 +61,16 @@ export function AppContent() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', activeThemeId);
     document.body.setAttribute('data-theme', activeThemeId);
+    const themeMeta = APP_THEMES.find((t) => t.id === activeThemeId);
+    if (themeMeta) {
+      let meta = document.querySelector('meta[name="theme-color"]');
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.setAttribute('name', 'theme-color');
+        document.head.appendChild(meta);
+      }
+      meta.setAttribute('content', themeMeta.previewPrimary);
+    }
   }, [activeThemeId]);
 
   useEffect(() => {

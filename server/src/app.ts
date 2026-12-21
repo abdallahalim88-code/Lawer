@@ -42,7 +42,8 @@ const MIME_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   '.txt': 'text/plain; charset=utf-8',
-  '.ico': 'image/x-icon'
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json; charset=utf-8'
 };
 
 const SESSION_COOKIE_NAME = 'law_office_session';
@@ -301,9 +302,14 @@ function tryServeStatic(res: http.ServerResponse, staticDir: string, pathname: s
   }
 
   const ext = path.extname(fullPath).toLowerCase();
+  const baseName = path.basename(fullPath).toLowerCase();
   const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
   const cacheControl =
-    ext === '.html' ? 'no-cache' : fullPath.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600';
+    ext === '.html' || ext === '.webmanifest' || baseName === 'sw.js'
+      ? 'no-cache'
+      : fullPath.includes(`${path.sep}assets${path.sep}`)
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=3600';
   res.writeHead(200, { 'Content-Type': contentType, 'Cache-Control': cacheControl });
   fs.createReadStream(fullPath).pipe(res);
   return true;

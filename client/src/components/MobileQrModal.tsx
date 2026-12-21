@@ -312,6 +312,12 @@ export function MobileQrModal({ open, onClose }: MobileQrModalProps) {
             تنبيه: أجهزة الموبايل غير مفعلة ضمن اشتراك هذا المكتب حالياً (الحد الأقصى = 0). تواصل مع المطور لتفعيل متابعة الموبايل.
           </div>
         )}
+
+        <div className="alert alert-success" style={{ fontSize: '0.84rem', marginBottom: 0 }}>
+          <strong>📲 لتثبيت البرنامج كتطبيق مستقل على الهاتف:</strong> بعد مسح كود QR وفتح الرابط، اضغط زر{' '}
+          <strong>«تثبيت التطبيق»</strong> بالأعلى (أو من قائمة المتصفح اختر{' '}
+          <strong>«إضافة إلى الشاشة الرئيسية»</strong>) ليظهر بأيقونة سند سيستم بوضع ملء الشاشة.
+        </div>
       </div>
     </Modal>
   );

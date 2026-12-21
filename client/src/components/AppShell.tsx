@@ -20,6 +20,7 @@ import {
   Search,
   Settings,
   ShieldAlert,
+  Smartphone,
   Users,
   X
 } from 'lucide-react';
@@ -39,9 +40,11 @@ import {
 import { AboutModal } from './AboutModal';
 import { GlobalSearchBar } from './GlobalSearchBar';
 import { MobileQrModal } from './MobileQrModal';
+import { Modal } from './Modal';
 import { OfficeLogo } from './OfficeLogo';
 import { SanadLogo } from './SanadLogo';
 import { useToast } from './ToastProvider';
+import { usePwaInstall } from '../hooks/usePwaInstall';
 
 interface AppShellProps {
   currentPath: string;
@@ -93,9 +96,22 @@ export function AppShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [installHelpOpen, setInstallHelpOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const themePickerRef = React.useRef<HTMLDivElement | null>(null);
   const { showToast } = useToast();
+  const { isInstalled, canNativePrompt, isIos, promptInstall } = usePwaInstall();
+
+  const handleInstallAppClick = async () => {
+    if (canNativePrompt) {
+      const outcome = await promptInstall();
+      if (outcome === 'accepted') {
+        showToast('تم تثبيت تطبيق سند سيستم على جهازك بنجاح');
+      }
+      return;
+    }
+    setInstallHelpOpen(true);
+  };
 
   React.useEffect(() => {
     if (!themeMenuOpen) return;
@@ -237,6 +253,18 @@ export function AppShell({
                 </span>
               </div>
             )}
+            {!isInstalled && (
+              <button
+                type="button"
+                className="btn btn-accent btn-sm"
+                onClick={handleInstallAppClick}
+                title="تثبيت برنامج سند سيستم كتطبيق على الموبايل أو الكمبيوتر"
+                aria-label="تثبيت التطبيق"
+              >
+                <Smartphone size={15} />
+                <span className="role-pill-text">تثبيت التطبيق</span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -376,6 +404,49 @@ export function AppShell({
         </footer>
       </div>
 
+      <nav className="mobile-bottom-nav no-print" aria-label="التنقل السريع للموبايل">
+        <button
+          type="button"
+          className={`mobile-bottom-tab ${currentPath === '/' ? 'active' : ''}`}
+          onClick={() => handleNav('/')}
+        >
+          <Home size={19} />
+          <span>الرئيسية</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-bottom-tab ${currentPath.startsWith('/cases') ? 'active' : ''}`}
+          onClick={() => handleNav('/cases')}
+        >
+          <Briefcase size={19} />
+          <span>القضايا</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-bottom-tab ${currentPath.startsWith('/clients') ? 'active' : ''}`}
+          onClick={() => handleNav('/clients')}
+        >
+          <Users size={19} />
+          <span>العملاء</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-bottom-tab ${currentPath.startsWith('/hearings') ? 'active' : ''}`}
+          onClick={() => handleNav('/hearings')}
+        >
+          <CalendarClock size={19} />
+          <span>الجلسات</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-bottom-tab ${mobileMenuOpen ? 'active' : ''}`}
+          onClick={() => setMobileMenuOpen((prev) => !prev)}
+        >
+          <Menu size={19} />
+          <span>القائمة</span>
+        </button>
+      </nav>
+
       <AboutModal
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
@@ -383,6 +454,46 @@ export function AppShell({
         licenseStatus={licenseStatus}
       />
       <MobileQrModal open={qrOpen} onClose={() => setQrOpen(false)} />
+      <Modal
+        open={installHelpOpen}
+        onClose={() => setInstallHelpOpen(false)}
+        title="تثبيت سند سيستم كتطبيق على الموبايل"
+        size="sm"
+        footer={
+          <button type="button" className="btn btn-primary" onClick={() => setInstallHelpOpen(false)}>
+            فهمت
+          </button>
+        }
+      >
+        <div className="stack-md" style={{ fontSize: '0.92rem', lineHeight: 1.7 }}>
+          {isIos ? (
+            <>
+              <p style={{ margin: 0 }}>
+                <strong>على هواتف آيفون (Safari):</strong>
+              </p>
+              <ol style={{ margin: 0, paddingInlineStart: 20 }}>
+                <li>افتح رابط النظام في متصفح <strong>Safari</strong>.</li>
+                <li>اضغط على زر <strong>المشاركة (Share)</strong> أسفل الشاشة.</li>
+                <li>اختر <strong>«إضافة إلى الشاشة الرئيسية» (Add to Home Screen)</strong> ثم <strong>إضافة</strong>.</li>
+              </ol>
+            </>
+          ) : (
+            <>
+              <p style={{ margin: 0 }}>
+                <strong>على هواتف أندرويد (Chrome):</strong>
+              </p>
+              <ol style={{ margin: 0, paddingInlineStart: 20 }}>
+                <li>افتح رابط النظام عبر متصفح <strong>Chrome</strong> (يفضّل الرابط الأونلاين <code>https://</code>).</li>
+                <li>اضغط على قائمة <strong>الثلاث نقاط (⋮)</strong> أعلى المتصفح.</li>
+                <li>اختر <strong>«تثبيت التطبيق» (Install App)</strong> أو <strong>«إضافة إلى الشاشة الرئيسية»</strong>.</li>
+              </ol>
+            </>
+          )}
+          <div className="alert alert-warning" style={{ marginBottom: 0, fontSize: '0.82rem' }}>
+            بعد التثبيت سيظهر التطبيق بأيقونة <strong>سند سيستم</strong> على شاشة هاتفك بوضع ملء الشاشة وشريط تنقل سفلي مثل التطبيقات الأصلية.
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
