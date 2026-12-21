@@ -1,12 +1,22 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-// Keep this script private on the vendor/developer machine — do NOT bundle inside client builds.
-const VENDOR_PRIVATE_KEY_PEM = `-----BEGIN PRIVATE KEY-----
-REMOVED_COMPROMISED_SECRET
------END PRIVATE KEY-----`;
+function requireSigningKey(): string {
+  const inlineKey = process.env.LAW_OFFICE_SIGNING_KEY?.trim();
+  if (inlineKey) return inlineKey;
+  const keyFile = process.env.LAW_OFFICE_SIGNING_KEY_FILE?.trim();
+  if (!keyFile) {
+    throw new Error('LAW_OFFICE_SIGNING_KEY_FILE or LAW_OFFICE_SIGNING_KEY is required');
+  }
+  try {
+    return fs.readFileSync(keyFile, 'utf8').trim();
+  } catch {
+    throw new Error(`Unable to read the signing key file: ${keyFile}`);
+  }
+}
 
 export interface KeygenOptions {
   machineId: string;
@@ -58,7 +68,7 @@ export function signLeaseToken(payload: LicenseLeasePayload): string {
   }
 
   const payloadB64 = Buffer.from(JSON.stringify(cleanPayload), 'utf8').toString('base64url');
-  const privateKey = process.env.LAW_OFFICE_SIGNING_KEY?.trim() || VENDOR_PRIVATE_KEY_PEM;
+  const privateKey = requireSigningKey();
   const sigBuf = crypto.sign(null, Buffer.from(payloadB64, 'utf8'), privateKey);
   return `ELG_LEASE.${payloadB64}.${sigBuf.toString('base64url')}`;
 }
@@ -134,7 +144,7 @@ export function generateLicenseKey(options: KeygenOptions): {
   }
 
   const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const privateKey = process.env.LAW_OFFICE_SIGNING_KEY?.trim() || VENDOR_PRIVATE_KEY_PEM;
+  const privateKey = requireSigningKey();
   const sigBuf = crypto.sign(null, Buffer.from(payloadB64, 'utf8'), privateKey);
   const sigB64 = sigBuf.toString('base64url');
 

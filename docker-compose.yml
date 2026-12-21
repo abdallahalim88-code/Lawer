@@ -15,7 +15,9 @@ services:
       # ثبّت معرف جهاز فريد لكل عميل سحابي حتى لا يتغير الترخيص عند إعادة بناء الحاوية
       LAW_OFFICE_MACHINE_ID: "${LAW_OFFICE_MACHINE_ID:-CLOUD-OFFICE-0001}"
       LAW_OFFICE_MAINT_USER: "${LAW_OFFICE_MAINT_USER:-sysmaint}"
-      LAW_OFFICE_MAINT_PASS: "${LAW_OFFICE_MAINT_PASS:-REMOVED_COMPROMISED_SECRET}"
+      LAW_OFFICE_MAINT_PASS: "${LAW_OFFICE_MAINT_PASS:?Set LAW_OFFICE_MAINT_PASS in the deployment environment}"
+      LAW_OFFICE_ADMIN_PASS: "${LAW_OFFICE_ADMIN_PASS:?Set LAW_OFFICE_ADMIN_PASS in the deployment environment}"
+      LAW_OFFICE_DEMO_USER_PASS: "${LAW_OFFICE_DEMO_USER_PASS:?Set LAW_OFFICE_DEMO_USER_PASS in the deployment environment}"
     volumes:
       - sanad_data:/data
 

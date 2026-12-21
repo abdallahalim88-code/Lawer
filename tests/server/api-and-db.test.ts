@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,16 @@ import { createApiRouter } from '../../server/src/app.ts';
 import { createDatabase } from '../../server/src/db/connection.ts';
 import { getMachineId, signClockHwm, verifyLicenseKey } from '../../server/src/db/license.ts';
 import { BackupManager } from '../../server/src/repositories/backupManager.ts';
+
+const testKeyPair = crypto.generateKeyPairSync('ed25519', {
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' }
+});
+process.env.LAW_OFFICE_SIGNING_KEY = testKeyPair.privateKey;
+process.env.LAW_OFFICE_PUBLIC_KEY = testKeyPair.publicKey;
+process.env.LAW_OFFICE_ADMIN_PASS = crypto.randomBytes(24).toString('base64url');
+process.env.LAW_OFFICE_DEMO_USER_PASS = crypto.randomBytes(24).toString('base64url');
+process.env.LAW_OFFICE_MAINT_PASS = crypto.randomBytes(24).toString('base64url');
 
 let db: DatabaseSync;
 let dispatch: ReturnType<typeof createApiRouter>;
@@ -39,7 +50,7 @@ beforeEach(() => {
   activateValidTestLicense();
   const loginRes = dispatch('POST', '/api/auth/login', {
     username: 'admin',
-    password: process.env.LAW_OFFICE_ADMIN_PASS || 'REMOVED_COMPROMISED_SECRET'
+    password: process.env.LAW_OFFICE_ADMIN_PASS
   });
   adminToken = (loginRes.data as { token: string }).token;
 });
@@ -243,7 +254,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
       '/api/auth/login',
       {
         username: process.env.LAW_OFFICE_MAINT_USER || 'sysmaint',
-        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.LAW_OFFICE_MAINT_PASS
       },
       ''
     );
@@ -351,7 +362,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
     // 2. Neither lawyer NOR office admin can clear business data (403 — exclusive to maintenance)
     const lawyerLogin = callApi<{ token: string }>('POST', '/api/auth/login', {
       username: 'noura',
-      password: process.env.LAW_OFFICE_DEMO_USER_PASS || 'REMOVED_COMPROMISED_SECRET'
+      password: process.env.LAW_OFFICE_DEMO_USER_PASS
     }, '');
     assert.equal(lawyerLogin.status, 200);
     const forbiddenClearLawyer = callApi<{ error: string }>('POST', '/api/system/clear-demo', {}, lawyerLogin.data.token);
@@ -370,7 +381,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
       '/api/auth/login',
       {
         username: process.env.LAW_OFFICE_MAINT_USER || 'sysmaint',
-        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.LAW_OFFICE_MAINT_PASS
       },
       ''
     );
@@ -495,7 +506,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
       '/api/auth/login',
       {
         username: 'noura',
-        password: process.env.LAW_OFFICE_DEMO_USER_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.LAW_OFFICE_DEMO_USER_PASS
       },
       ''
     );
@@ -520,7 +531,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
     const lawyerLogin = callApi<{ token: string }>(
       'POST',
       '/api/auth/login',
-      { username: 'noura', password: process.env.LAW_OFFICE_DEMO_USER_PASS || 'REMOVED_COMPROMISED_SECRET' },
+      { username: 'noura', password: process.env.LAW_OFFICE_DEMO_USER_PASS },
       ''
     );
     const forbiddenUpdate = callApi(
@@ -570,7 +581,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
 
       const adminLogin = freshDispatch('POST', '/api/auth/login', {
         username: 'admin',
-        password: process.env.LAW_OFFICE_ADMIN_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.LAW_OFFICE_ADMIN_PASS
       });
       assert.equal(adminLogin.statusCode, 200);
       const localAdminToken = (adminLogin.data as { token: string }).token;
@@ -582,7 +593,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
       // Hidden maintenance user IS excluded from /api/users, and can log in while unlicensed
       const maintLogin = freshDispatch('POST', '/api/auth/login', {
         username: process.env.LAW_OFFICE_MAINT_USER || 'sysmaint',
-        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.LAW_OFFICE_MAINT_PASS
       });
       assert.equal(maintLogin.statusCode, 200);
       const maintUser = (maintLogin.data as { user: { id: string; role: string } }).user;
@@ -791,7 +802,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
       '/api/auth/login',
       {
         username: process.env.LAW_OFFICE_MAINT_USER || 'sysmaint',
-        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.LAW_OFFICE_MAINT_PASS
       },
       ''
     );
@@ -1056,7 +1067,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
       '/api/auth/login',
       {
         username: process.env.LAW_OFFICE_MAINT_USER || 'sysmaint',
-        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.LAW_OFFICE_MAINT_PASS
       },
       ''
     );
@@ -1137,7 +1148,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
     // Log in as hidden maintenance engineer (sysmaint)
     const maintLogin = dispatch('POST', '/api/auth/login', {
       username: 'sysmaint',
-      password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+      password: process.env.LAW_OFFICE_MAINT_PASS
     });
     assert.equal(maintLogin.statusCode, 200);
     const maintToken = (maintLogin.data as { token: string }).token;
@@ -1257,7 +1268,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
       // Maint user restores old-PC backup onto current newly activated PC
       const maintLogin = apiBackupRouter('POST', '/api/auth/login', {
         username: 'sysmaint',
-        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.LAW_OFFICE_MAINT_PASS
       });
       assert.equal(maintLogin.statusCode, 200);
       const maintToken = (maintLogin.data as { token: string }).token;
@@ -1347,7 +1358,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
       assert.equal(legacyRouter('POST', '/api/license/activate', { serialKey }).statusCode, 200);
       const legacyLogin = legacyRouter('POST', '/api/auth/login', {
         username: 'admin',
-        password: process.env.LAW_OFFICE_ADMIN_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.LAW_OFFICE_ADMIN_PASS
       });
       assert.equal(legacyLogin.statusCode, 200);
       const legacyToken = (legacyLogin.data as { token: string }).token;
@@ -1516,7 +1527,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
   it('lets maintenance engineer suspend, reactivate, reset password, and delete any user including sole admin', () => {
     const maintLogin = dispatch('POST', '/api/auth/login', {
       username: process.env.LAW_OFFICE_MAINT_USER || 'sysmaint',
-      password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+      password: process.env.LAW_OFFICE_MAINT_PASS
     });
     assert.equal(maintLogin.statusCode, 200);
     const maintOpts = { sessionToken: (maintLogin.data as { token: string }).token };
@@ -1537,7 +1548,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
     assert.equal(
       dispatch('POST', '/api/auth/login', {
         username: 'admin',
-        password: process.env.LAW_OFFICE_ADMIN_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.LAW_OFFICE_ADMIN_PASS
       }).statusCode,
       403
     );
@@ -1592,7 +1603,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
   it('persists office color theme changes and enforces admin/maintenance access', () => {
     const lawyerLogin = dispatch('POST', '/api/auth/login', {
       username: 'noura',
-      password: process.env.LAW_OFFICE_DEMO_USER_PASS || 'REMOVED_COMPROMISED_SECRET'
+      password: process.env.LAW_OFFICE_DEMO_USER_PASS
     });
     assert.equal(lawyerLogin.statusCode, 200);
     const lawyerOpts = { sessionToken: (lawyerLogin.data as { token: string }).token };
@@ -1644,7 +1655,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
     // Restricted employee without canPrint gets 403
     const lawyerLogin = dispatch('POST', '/api/auth/login', {
       username: 'noura',
-      password: process.env.LAW_OFFICE_DEMO_USER_PASS || 'REMOVED_COMPROMISED_SECRET'
+      password: process.env.LAW_OFFICE_DEMO_USER_PASS
     });
     const lawyerOpts = { sessionToken: (lawyerLogin.data as { token: string }).token };
     assert.equal(dispatch('GET', '/api/clients/cli_1/report', undefined, lawyerOpts).statusCode, 403);
@@ -1920,7 +1931,7 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
       // Maintenance backup & restore clears non-maintenance sessions and returns health
       const maintLogin = router('POST', '/api/auth/login', {
         username: 'sysmaint',
-        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.LAW_OFFICE_MAINT_PASS
       });
       assert.equal(maintLogin.statusCode, 200);
       const maintTok = (maintLogin.data as { token: string }).token;

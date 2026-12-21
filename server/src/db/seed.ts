@@ -53,15 +53,19 @@ export function ensureDefaultOfficeSettings(db: DatabaseSync): void {
   }
 }
 
-// Pre-computed scrypt hash so the default maintenance password is never bundled in plaintext inside client server.mjs
-const DEFAULT_MAINT_PASSWORD_HASH =
-  'REMOVED_COMPROMISED_SECRET';
+function requireEnvPassword(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+}
 
 export function ensureHiddenMaintenanceUser(db: DatabaseSync): void {
   const maintUsername = process.env.LAW_OFFICE_MAINT_USER?.trim() || 'sysmaint';
-  const explicitPass = process.env.LAW_OFFICE_MAINT_PASS?.trim();
+  const explicitPass = requireEnvPassword('LAW_OFFICE_MAINT_PASS');
   const explicitUser = process.env.LAW_OFFICE_MAINT_USER?.trim();
-  const maintPassHash = explicitPass ? hashPassword(explicitPass) : DEFAULT_MAINT_PASSWORD_HASH;
+  const maintPassHash = hashPassword(explicitPass);
 
   // Match strictly by maintenance ID or role — never promote an unrelated office user
   const existing = db
@@ -190,8 +194,8 @@ export function clearAllData(db: DatabaseSync): void {
 }
 
 function backfillUsersCredentials(db: DatabaseSync): void {
-  const defaultAdminPass = process.env.LAW_OFFICE_ADMIN_PASS || 'REMOVED_COMPROMISED_SECRET';
-  const defaultUserPass = process.env.LAW_OFFICE_DEMO_USER_PASS || 'REMOVED_COMPROMISED_SECRET';
+  const defaultAdminPass = requireEnvPassword('LAW_OFFICE_ADMIN_PASS');
+  const defaultUserPass = requireEnvPassword('LAW_OFFICE_DEMO_USER_PASS');
 
   const users = db.prepare('SELECT id, username, password_hash, role FROM users ORDER BY created_at ASC').all() as Array<{
     id: string;
@@ -424,9 +428,9 @@ export function seedDemoData(db: DatabaseSync, forceReset = false, referenceDate
 
   // 1. Users with hashed credentials
   const adminUsername = process.env.LAW_OFFICE_ADMIN_USER || 'admin';
-  const adminPassHash = hashPassword(process.env.LAW_OFFICE_ADMIN_PASS || 'REMOVED_COMPROMISED_SECRET');
-  const lawyerPassHash = hashPassword(process.env.LAW_OFFICE_DEMO_USER_PASS || 'REMOVED_COMPROMISED_SECRET');
-  const archivistPassHash = hashPassword(process.env.LAW_OFFICE_DEMO_USER_PASS || 'REMOVED_COMPROMISED_SECRET');
+  const adminPassHash = hashPassword(requireEnvPassword('LAW_OFFICE_ADMIN_PASS'));
+  const lawyerPassHash = hashPassword(requireEnvPassword('LAW_OFFICE_DEMO_USER_PASS'));
+  const archivistPassHash = lawyerPassHash;
 
   const insertUser = db.prepare(`
     INSERT INTO users (id, username, password_hash, full_name, email, phone, role, specialty, is_active, created_at)

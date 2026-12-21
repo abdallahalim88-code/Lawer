@@ -21,7 +21,7 @@ function runProcess(command, args, label) {
   return proc;
 }
 
-const server = runProcess('node', ['--watch', 'server/src/index.ts'], 'API-Server');
+const server = runProcess('node', ['--env-file-if-exists=.env', '--watch', 'server/src/index.ts'], 'API-Server');
 const client = runProcess('npx', ['vite'], 'Vite-Client');
 
 function shutdown() {

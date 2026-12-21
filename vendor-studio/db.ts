@@ -188,7 +188,10 @@ export function createVendorDatabase(dbPath: string): DatabaseSync {
   if (!subCols.has('last_mobile_sessions')) db.exec('ALTER TABLE subscribers ADD COLUMN last_mobile_sessions INTEGER');
 
   const ownerUsername = (process.env.SANAD_VENDOR_USER || 'owner').trim();
-  const ownerPassword = process.env.SANAD_VENDOR_PASS || 'REMOVED_COMPROMISED_SECRET';
+  const ownerPassword = process.env.SANAD_VENDOR_PASS?.trim();
+  if (!ownerPassword) {
+    throw new Error('Missing required environment variable: SANAD_VENDOR_PASS');
+  }
   const existingOwner = db
     .prepare('SELECT id FROM vendor_users WHERE lower(username) = lower(?)')
     .get(ownerUsername) as { id: string } | undefined;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,17 @@ import { getMachineId, verifyLeaseToken, verifyLicenseKey } from '../../server/s
 import { createVendorDatabase } from '../../vendor-studio/db.ts';
 import { createVendorRouter } from '../../vendor-studio/server.ts';
 import { activateLocalClientDatabase, readSystemCoreDefaults } from '../../vendor-studio/systemCore.ts';
+
+const testKeyPair = crypto.generateKeyPairSync('ed25519', {
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' }
+});
+process.env.LAW_OFFICE_SIGNING_KEY = testKeyPair.privateKey;
+process.env.LAW_OFFICE_PUBLIC_KEY = testKeyPair.publicKey;
+process.env.SANAD_VENDOR_PASS = crypto.randomBytes(24).toString('base64url');
+process.env.LAW_OFFICE_ADMIN_PASS = crypto.randomBytes(24).toString('base64url');
+process.env.LAW_OFFICE_DEMO_USER_PASS = crypto.randomBytes(24).toString('base64url');
+process.env.LAW_OFFICE_MAINT_PASS = crypto.randomBytes(24).toString('base64url');
 
 describe('Sanad Vendor Studio (Private Owner Dashboard)', () => {
   it('enforces owner authentication, issues & verifies serial keys, and manages subscribers CRM', () => {
@@ -46,7 +58,7 @@ describe('Sanad Vendor Studio (Private Owner Dashboard)', () => {
       // Valid login
       const loginRes = dispatch('POST', '/api/vendor/auth/login', {
         username: process.env.SANAD_VENDOR_USER || 'owner',
-        password: process.env.SANAD_VENDOR_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.SANAD_VENDOR_PASS
       });
       assert.equal(loginRes.statusCode, 200);
       const token = (loginRes.data as { token: string }).token;
@@ -202,7 +214,7 @@ describe('Sanad Vendor Studio (Private Owner Dashboard)', () => {
           'POST',
           '/api/vendor/auth/change-password',
           {
-            currentPassword: process.env.SANAD_VENDOR_PASS || 'REMOVED_COMPROMISED_SECRET',
+            currentPassword: process.env.SANAD_VENDOR_PASS,
             newPassword: 'NewOwnerPass@2027'
           },
           opts
@@ -232,7 +244,7 @@ describe('Sanad Vendor Studio (Private Owner Dashboard)', () => {
       const dispatch = createVendorRouter(db, { projectRoot: tmpRoot });
       const loginRes = dispatch('POST', '/api/vendor/auth/login', {
         username: process.env.SANAD_VENDOR_USER || 'owner',
-        password: process.env.SANAD_VENDOR_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.SANAD_VENDOR_PASS
       });
       const opts = { sessionToken: (loginRes.data as { token: string }).token };
 
@@ -274,7 +286,7 @@ describe('Sanad Vendor Studio (Private Owner Dashboard)', () => {
       const dispatch = createVendorRouter(db, { projectRoot: tmpRoot });
       const loginRes = dispatch('POST', '/api/vendor/auth/login', {
         username: process.env.SANAD_VENDOR_USER || 'owner',
-        password: process.env.SANAD_VENDOR_PASS || 'REMOVED_COMPROMISED_SECRET'
+        password: process.env.SANAD_VENDOR_PASS
       });
       const opts = { sessionToken: (loginRes.data as { token: string }).token };
       const localMid = getMachineId();

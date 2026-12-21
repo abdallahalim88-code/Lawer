@@ -10,7 +10,7 @@ const START_MARKER = '/* SANAD_DEFAULTS_START */';
 const END_MARKER = '/* SANAD_DEFAULTS_END */';
 
 const VENDOR_PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAXPKTI/QtsGu7hxX42yNK7Y/XKKcwf6rrLI7FxJFxWf8=
+MCowBQYDK2VwAyEAge1rw9WZlypGV9amMXfLfMeJHH2bADXAW1NukEuvEWc=
 -----END PUBLIC KEY-----`;
 
 export function resolveDefaultsFilePath(projectRoot: string): string {

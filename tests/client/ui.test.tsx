@@ -504,7 +504,7 @@ function mockFetchHandlers(options?: {
     }
     if (url.startsWith('/api/auth/login')) {
       const body = init?.body ? JSON.parse(String(init.body)) : {};
-      if (body.username === 'admin' && body.password === 'REMOVED_COMPROMISED_SECRET') {
+      if (body.username === 'admin' && body.password === 'AdminTest@2026') {
         activeRole = 'admin';
         isAuthenticated = true;
         return new Response(
@@ -512,7 +512,7 @@ function mockFetchHandlers(options?: {
           { status: 200 }
         );
       }
-      if (body.username === 'sysmaint' && body.password === 'REMOVED_COMPROMISED_SECRET') {
+      if (body.username === 'sysmaint' && body.password === 'MaintTest@2026') {
         activeRole = 'maintenance';
         isAuthenticated = true;
         return new Response(
@@ -678,7 +678,7 @@ describe('Arabic RTL Law Office Production UI', () => {
     expect(screen.queryByText(/بيئة نموذج أولي محلي/i)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByPlaceholderText('أدخل اسم المستخدم'), { target: { value: 'admin' } });
-    fireEvent.change(screen.getByPlaceholderText('أدخل كلمة المرور'), { target: { value: 'REMOVED_COMPROMISED_SECRET' } });
+    fireEvent.change(screen.getByPlaceholderText('أدخل كلمة المرور'), { target: { value: 'AdminTest@2026' } });
     fireEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول' }));
 
     await waitFor(() => {
@@ -859,7 +859,7 @@ describe('Arabic RTL Law Office Production UI', () => {
     // Test maintenance login path from Activation screen while still unlicensed
     fireEvent.click(screen.getByRole('button', { name: 'دخول مهندس الصيانة والدعم الفني' }));
     fireEvent.change(screen.getByLabelText('اسم مستخدم الصيانة'), { target: { value: 'sysmaint' } });
-    fireEvent.change(screen.getByLabelText('كلمة مرور الصيانة'), { target: { value: 'REMOVED_COMPROMISED_SECRET' } });
+    fireEvent.change(screen.getByLabelText('كلمة مرور الصيانة'), { target: { value: 'MaintTest@2026' } });
     fireEvent.click(screen.getByRole('button', { name: 'فتح لوحة الصيانة' }));
 
     await waitFor(() => {
@@ -1493,7 +1493,7 @@ describe('Arabic RTL Law Office Production UI', () => {
       const passInput = document.getElementById('login-pass') as HTMLInputElement;
       const loginForm = document.getElementById('login-form') as HTMLFormElement;
       userInput.value = 'owner';
-      passInput.value = 'REMOVED_COMPROMISED_SECRET';
+      passInput.value = 'MaintTest@2026';
       fireEvent.submit(loginForm);
 
       await waitFor(() => {
