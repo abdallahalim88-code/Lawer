@@ -14,6 +14,7 @@ export function initializeSchema(db: DatabaseSync): void {
       role TEXT NOT NULL CHECK (role IN ('admin', 'lawyer', 'archivist', 'maintenance')),
       specialty TEXT NOT NULL DEFAULT '',
       is_active INTEGER NOT NULL DEFAULT 1,
+      allow_mobile_access INTEGER NOT NULL DEFAULT 1,
       is_hidden INTEGER NOT NULL DEFAULT 0,
       permissions_json TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
@@ -30,6 +31,7 @@ export function initializeSchema(db: DatabaseSync): void {
       license_key TEXT NOT NULL DEFAULT '',
       theme_id TEXT NOT NULL DEFAULT 'classic-navy',
       is_configured INTEGER NOT NULL DEFAULT 0,
+      mobile_access_enabled INTEGER NOT NULL DEFAULT 1,
       updated_at TEXT NOT NULL
     );
 
@@ -352,6 +354,14 @@ export function initializeSchema(db: DatabaseSync): void {
   }
   if (officeColumns.length > 0 && !officeColNames.has('theme_id')) {
     db.exec("ALTER TABLE office_settings ADD COLUMN theme_id TEXT NOT NULL DEFAULT 'classic-navy'");
+  }
+  if (officeColumns.length > 0 && !officeColNames.has('mobile_access_enabled')) {
+    db.exec('ALTER TABLE office_settings ADD COLUMN mobile_access_enabled INTEGER NOT NULL DEFAULT 1');
+  }
+  const userColumnsForMobile = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+  const userColNamesForMobile = new Set(userColumnsForMobile.map((c) => c.name));
+  if (userColumnsForMobile.length > 0 && !userColNamesForMobile.has('allow_mobile_access')) {
+    db.exec('ALTER TABLE users ADD COLUMN allow_mobile_access INTEGER NOT NULL DEFAULT 1');
   }
 
   const caseColumns = db.prepare('PRAGMA table_info(cases)').all() as Array<{ name: string }>;

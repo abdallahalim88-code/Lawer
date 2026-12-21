@@ -2,6 +2,7 @@ import type {
   AccountEntry,
   AccountsListResponse,
   ActiveSessionInfo,
+  AdminMobileAccessStatus,
   AdminWork,
   AppThemeId,
   ArchiveCabinet,
@@ -216,6 +217,30 @@ export const api = {
     },
     revoke(sessionId: string): Promise<{ ok: boolean; message: string }> {
       return request(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+    }
+  },
+
+  mobileAccess: {
+    status(): Promise<AdminMobileAccessStatus> {
+      return request<AdminMobileAccessStatus>('/api/admin/mobile-access/status');
+    },
+    startTunnel(): Promise<AdminMobileAccessStatus> {
+      return request<AdminMobileAccessStatus>('/api/admin/mobile-access/tunnel/start', { method: 'POST' });
+    },
+    stopTunnel(): Promise<AdminMobileAccessStatus> {
+      return request<AdminMobileAccessStatus>('/api/admin/mobile-access/tunnel/stop', { method: 'POST' });
+    },
+    setPolicy(mobileAccessEnabled: boolean): Promise<{ ok: boolean; mobileAccessEnabled: boolean }> {
+      return request('/api/admin/mobile-access/policy', {
+        method: 'PUT',
+        body: JSON.stringify({ mobileAccessEnabled })
+      });
+    },
+    setUserAllowed(userId: string, allowMobileAccess: boolean): Promise<DemoUser> {
+      return request<DemoUser>(`/api/admin/mobile-access/users/${encodeURIComponent(userId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ allowMobileAccess })
+      });
     }
   },
 

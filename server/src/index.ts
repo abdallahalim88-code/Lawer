@@ -6,6 +6,7 @@ import { createAppServer } from './app.ts';
 import { createDatabase } from './db/connection.ts';
 import { BackupManager } from './repositories/backupManager.ts';
 import { SettingsRepository } from './repositories/settingsRepo.ts';
+import { TunnelManager } from './services/tunnelManager.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir =
@@ -54,6 +55,11 @@ autoBackupTimer.unref();
 
 const tunnelUrlFile =
   process.env.SANAD_TUNNEL_URL_FILE?.trim() || path.join(path.dirname(dbPath), '.tunnel-url');
+const tunnelManager = new TunnelManager({
+  port,
+  tunnelUrlFile,
+  searchRoots: [rootDir, path.resolve(__dirname, '..')]
+});
 const settingsRepo = new SettingsRepository(db);
 
 // Best-effort online subscription check on startup + every 10 minutes
@@ -63,7 +69,7 @@ const licenseSyncTimer = setInterval(() => {
 }, 10 * 60 * 1000);
 licenseSyncTimer.unref();
 
-const server = createAppServer(db, { staticDir, backupDir, port, tunnelUrlFile });
+const server = createAppServer(db, { staticDir, backupDir, port, tunnelUrlFile, tunnelManager });
 
 server.on('error', (err) => {
   console.error('Server listen error:', err);
@@ -79,6 +85,11 @@ server.listen(port, host, () => {
 function shutdownGracefully(): void {
   clearInterval(autoBackupTimer);
   clearInterval(licenseSyncTimer);
+  try {
+    tunnelManager.stop();
+  } catch {
+    // ignore tunnel stop error
+  }
   const forceExit = setTimeout(() => {
     try {
       db.close();

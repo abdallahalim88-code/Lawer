@@ -49,6 +49,7 @@ interface UserRow {
   role: UserRole;
   specialty: string;
   is_active: number;
+  allow_mobile_access?: number;
   is_hidden?: number;
   permissions_json?: string;
   created_at: string;
@@ -75,6 +76,7 @@ function mapUserRow(row: UserRow): DemoUser {
     role: row.role,
     specialty: row.specialty,
     isActive: row.is_active === 1,
+    allowMobileAccess: (row.allow_mobile_access ?? 1) === 1,
     isHidden: row.is_hidden === 1,
     permissions: parsePermissionsJson(row.role, row.permissions_json),
     createdAt: row.created_at
@@ -145,8 +147,23 @@ export class UsersRepository {
     const deviceLabel =
       (deviceOptions?.deviceLabel || '').trim() || (deviceType === 'mobile' ? 'هاتف محمول' : 'جهاز كمبيوتر');
 
-    // Enforce per-device-type subscription limits (maintenance accounts are always exempt)
+    // Enforce mobile access policy & per-device-type subscription limits (maintenance accounts are always exempt)
     if (row.role !== 'maintenance') {
+      if (deviceType === 'mobile') {
+        if (!this.isMobileAccessEnabled()) {
+          throw new AppError(
+            'تم إيقاف التشغيل على الموبايل حاليًا من قِبل مدير المكتب. يرجى مراجعة إدارة المكتب لتفعيله.',
+            403
+          );
+        }
+        if ((row.allow_mobile_access ?? 1) !== 1) {
+          throw new AppError(
+            'تم إيقاف صلاحية الدخول من الموبايل لهذا الحساب من قِبل مدير المكتب.',
+            403
+          );
+        }
+      }
+
       const cap =
         deviceType === 'mobile' ? deviceOptions?.maxMobileDevices : deviceOptions?.maxDesktopDevices;
 
@@ -510,6 +527,49 @@ export class UsersRepository {
     }
 
     return this.getById(id)!;
+  }
+
+  isMobileAccessEnabled(): boolean {
+    try {
+      const row = this.db
+        .prepare('SELECT mobile_access_enabled FROM office_settings LIMIT 1')
+        .get() as { mobile_access_enabled?: number } | undefined;
+      if (!row) return true;
+      return (row.mobile_access_enabled ?? 1) === 1;
+    } catch {
+      return true;
+    }
+  }
+
+  setMobileAccessEnabled(enabled: boolean): boolean {
+    const val = enabled ? 1 : 0;
+    this.db.prepare('UPDATE office_settings SET mobile_access_enabled = ?, updated_at = ?').run(val, new Date().toISOString());
+    if (!enabled) {
+      this.db
+        .prepare(
+          `DELETE FROM sessions
+           WHERE device_type = 'mobile'
+             AND user_id IN (SELECT id FROM users WHERE role != 'maintenance')`
+        )
+        .run();
+    }
+    return enabled;
+  }
+
+  setMobileAccessForUser(id: string, allowed: boolean): DemoUser {
+    const existingRow = this.db.prepare('SELECT * FROM users WHERE id = ?').get(id) as unknown as UserRow | undefined;
+    if (!existingRow || existingRow.is_hidden === 1 || existingRow.role === 'maintenance') {
+      throw new AppError('المستخدم غير موجود', 404);
+    }
+    const val = allowed ? 1 : 0;
+    this.db.prepare('UPDATE users SET allow_mobile_access = ? WHERE id = ?').run(val, id);
+    if (!allowed) {
+      this.db
+        .prepare("DELETE FROM sessions WHERE user_id = ? AND device_type = 'mobile'")
+        .run(id);
+    }
+    const updated = this.db.prepare('SELECT * FROM users WHERE id = ?').get(id) as unknown as UserRow;
+    return mapUserRow(updated);
   }
 
   setActiveStatus(id: string, isActive: boolean, options?: { byMaintenance?: boolean }): DemoUser {

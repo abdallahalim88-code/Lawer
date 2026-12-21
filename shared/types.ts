@@ -142,6 +142,7 @@ export interface DemoUser {
   role: UserRole;
   specialty: string;
   isActive: boolean;
+  allowMobileAccess?: boolean;
   isHidden?: boolean;
   permissions?: UserPermissions;
   createdAt: string;
@@ -333,6 +334,19 @@ export interface SystemAccessInfo {
     activeDesktopSessions: number;
     activeMobileSessions: number;
   };
+}
+
+export interface AdminMobileAccessStatus {
+  status: 'stopped' | 'starting' | 'running' | 'error';
+  tunnelUrl: string;
+  lanUrl: string;
+  localUrl: string;
+  cloudflaredAvailable: boolean;
+  mobileAccessEnabled: boolean;
+  managedByServer: boolean;
+  error: string;
+  startedAt: string | null;
+  licenseMobileLimit: number | null;
 }
 
 export interface DbHealthReport {

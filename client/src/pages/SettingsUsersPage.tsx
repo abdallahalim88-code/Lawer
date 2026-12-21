@@ -1,11 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Copy,
   Download,
+  Globe,
   KeyRound,
   Laptop,
   LogOut,
   Pencil,
   Plus,
+  Power,
+  QrCode,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -20,6 +24,7 @@ import {
   USER_PERMISSION_LABELS,
   USER_ROLE_LABELS,
   type ActiveSessionInfo,
+  type AdminMobileAccessStatus,
   type AppThemeId,
   type DemoUser,
   type LicenseLimits,
@@ -30,8 +35,10 @@ import {
 } from '@shared/types';
 import { validateDemoUserInput, type DemoUserInput } from '@shared/validation';
 import { api, ApiError } from '../services/api';
+import { copyTextToClipboard } from '../utils/clipboard';
 import BrandingEditorSection from '../components/BrandingEditorSection';
 import { BackupListSection } from '../components/BackupListSection';
+import { MobileQrModal } from '../components/MobileQrModal';
 import { useToast } from '../components/ToastProvider';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import { EmptyState, FormField, PageHeader, RoleBadge } from '../components/UiPrimitives';
@@ -80,6 +87,10 @@ export function SettingsUsersPage({
     activeMobileSessions: number;
   } | null>(null);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const [mobileStatus, setMobileStatus] = useState<AdminMobileAccessStatus | null>(null);
+  const [loadingMobileStatus, setLoadingMobileStatus] = useState(false);
+  const [mobileActionBusy, setMobileActionBusy] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<DemoUser | null>(null);
@@ -98,6 +109,7 @@ export function SettingsUsersPage({
 
   const { showToast } = useToast();
   const isAdmin = currentUser.role === 'admin' || currentUser.role === 'maintenance';
+  const isClientAdmin = currentUser.role === 'admin';
 
   const loadUsers = useCallback(async () => {
     if (!isAdmin) {
@@ -130,10 +142,95 @@ export function SettingsUsersPage({
     }
   }, [isAdmin]);
 
+  const loadMobileStatus = useCallback(async () => {
+    if (!isClientAdmin) return;
+    setLoadingMobileStatus(true);
+    try {
+      const res = await api.mobileAccess.status();
+      setMobileStatus(res);
+    } catch {
+      // keep UI clean if mocked endpoint absent in tests
+    } finally {
+      setLoadingMobileStatus(false);
+    }
+  }, [isClientAdmin]);
+
   useEffect(() => {
     loadUsers();
     loadSessions();
-  }, [loadUsers, loadSessions]);
+    loadMobileStatus();
+  }, [loadUsers, loadSessions, loadMobileStatus]);
+
+  useEffect(() => {
+    if (!isClientAdmin || mobileStatus?.status !== 'starting') return;
+    const timer = window.setInterval(() => {
+      void loadMobileStatus();
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [isClientAdmin, mobileStatus?.status, loadMobileStatus]);
+
+  const handleStartTunnel = async () => {
+    setMobileActionBusy(true);
+    try {
+      const res = await api.mobileAccess.startTunnel();
+      setMobileStatus(res);
+      if (res.status === 'error' && res.error) {
+        showToast(res.error, 'error');
+      } else {
+        showToast('جارٍ تجهيز الرابط الأونلاين للموبايل... سيظهر تلقائياً خلال ثوانٍ');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر تشغيل الرابط الأونلاين', 'error');
+    } finally {
+      setMobileActionBusy(false);
+    }
+  };
+
+  const handleStopTunnel = async () => {
+    setMobileActionBusy(true);
+    try {
+      const res = await api.mobileAccess.stopTunnel();
+      setMobileStatus(res);
+      showToast('تم إيقاف الرابط الأونلاين للموبايل');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر إيقاف الرابط الأونلاين', 'error');
+    } finally {
+      setMobileActionBusy(false);
+    }
+  };
+
+  const handleToggleMobilePolicy = async (nextEnabled: boolean) => {
+    if (!nextEnabled) {
+      const ok = window.confirm('سيؤدي إيقاف التشغيل على الموبايل إلى فصل جميع الهواتف المتصلة حالياً ومنع أي دخول جديد من الموبايل. هل تريد المتابعة؟');
+      if (!ok) return;
+    }
+    setMobileActionBusy(true);
+    try {
+      await api.mobileAccess.setPolicy(nextEnabled);
+      setMobileStatus((prev) => (prev ? { ...prev, mobileAccessEnabled: nextEnabled } : prev));
+      showToast(nextEnabled ? 'تم تفعيل التشغيل على الموبايل للمكتب' : 'تم إيقاف التشغيل على الموبايل وفصل الهواتف المتصلة');
+      loadSessions();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر تحديث إعداد الموبايل', 'error');
+    } finally {
+      setMobileActionBusy(false);
+    }
+  };
+
+  const handleToggleUserMobileAccess = async (user: DemoUser, nextAllowed: boolean) => {
+    try {
+      const updated = await api.mobileAccess.setUserAllowed(user.id, nextAllowed);
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      showToast(
+        nextAllowed
+          ? `تم السماح للمستخدم «${user.fullName}» بالدخول من الموبايل`
+          : `تم إيقاف دخول «${user.fullName}» من الموبايل وفصل أجهزته`
+      );
+      loadSessions();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر تحديث صلاحية الموبايل للمستخدم', 'error');
+    }
+  };
 
   const handleRevokeSession = async (session: ActiveSessionInfo) => {
     if (session.isCurrent) {
@@ -312,6 +409,230 @@ export function SettingsUsersPage({
                 onBrandingUpdated={onBrandingUpdated}
                 onPreviewTheme={onPreviewTheme}
               />
+            </div>
+          </section>
+        )}
+
+        {isClientAdmin && (
+          <section className="card" style={{ gridColumn: '1 / -1' }}>
+            <div className="card-header">
+              <h3 className="card-title">
+                <Smartphone size={18} color="var(--color-navy-700)" />
+                التحكم في التشغيل على الموبايل والربط عن بُعد (إدارة المكتب)
+              </h3>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setQrModalOpen(true)}
+                  disabled={mobileStatus?.licenseMobileLimit === 0}
+                >
+                  <QrCode size={14} /> ربط موبايل جديد (QR)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    loadMobileStatus();
+                    loadSessions();
+                    loadUsers();
+                  }}
+                  disabled={loadingMobileStatus || loadingSessions}
+                >
+                  <RefreshCw size={14} /> تحديث
+                </button>
+              </div>
+            </div>
+            <div className="card-body stack-md">
+              {mobileStatus?.licenseMobileLimit === 0 ? (
+                <div className="alert-banner alert-warning" style={{ margin: 0 }}>
+                  الدخول من الموبايل غير مفعّل ضمن باقة اشتراك هذا المكتب الحالية. تواصل مع المطور لتفعيل أجهزة الموبايل.
+                </div>
+              ) : (
+                <>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                      gap: 12
+                    }}
+                  >
+                    <div
+                      style={{
+                        padding: 14,
+                        borderRadius: 12,
+                        border: '1px solid var(--color-border)',
+                        background: 'var(--color-surface-muted)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <strong>حالة السماح بالموبايل للمكتب</strong>
+                        <span className={`badge ${mobileStatus?.mobileAccessEnabled !== false ? 'badge-success' : 'badge-danger'}`}>
+                          {mobileStatus?.mobileAccessEnabled !== false ? 'مسموح' : 'موقوف'}
+                        </span>
+                      </div>
+                      <p className="muted-caption" style={{ margin: '8px 0 12px' }}>
+                        تحكم كامل من داخل التطبيق لمدير المكتب في إيقاف أو تشغيل دخول الموبايلات فورًا دون الحاجة لأي قائمة خارجية.
+                      </p>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${mobileStatus?.mobileAccessEnabled !== false ? 'btn-danger' : 'btn-primary'}`}
+                        disabled={mobileActionBusy}
+                        onClick={() => handleToggleMobilePolicy(mobileStatus?.mobileAccessEnabled === false)}
+                      >
+                        <Power size={14} />
+                        {mobileStatus?.mobileAccessEnabled !== false ? 'إيقاف جميع الموبايلات الآن' : 'تفعيل الدخول من الموبايل'}
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        padding: 14,
+                        borderRadius: 12,
+                        border: '1px solid var(--color-border)',
+                        background: 'var(--color-surface-muted)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <strong>
+                          <Globe size={14} style={{ verticalAlign: 'middle', marginInlineEnd: 4 }} />
+                          الرابط الأونلاين (خارج المكتب)
+                        </strong>
+                        <span
+                          className={`badge ${
+                            mobileStatus?.status === 'running'
+                              ? 'badge-success'
+                              : mobileStatus?.status === 'starting'
+                                ? 'badge-gold'
+                                : mobileStatus?.status === 'error'
+                                  ? 'badge-danger'
+                                  : 'badge-navy'
+                          }`}
+                        >
+                          {mobileStatus?.status === 'running'
+                            ? 'يعمل أونلاين'
+                            : mobileStatus?.status === 'starting'
+                              ? 'جارٍ التفعيل...'
+                              : mobileStatus?.status === 'error'
+                                ? 'تعذر التشغيل'
+                                : 'متوقف'}
+                        </span>
+                      </div>
+                      {mobileStatus?.tunnelUrl ? (
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 10 }}>
+                          <code
+                            dir="ltr"
+                            style={{
+                              flex: 1,
+                              padding: '6px 8px',
+                              borderRadius: 8,
+                              background: 'var(--color-surface)',
+                              border: '1px solid var(--color-border)',
+                              fontSize: '0.78rem',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {mobileStatus.tunnelUrl}
+                          </code>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={async () => {
+                              const ok = await copyTextToClipboard(mobileStatus.tunnelUrl);
+                              showToast(ok ? 'تم نسخ الرابط الأونلاين' : 'تعذر نسخ الرابط', ok ? 'success' : 'error');
+                            }}
+                          >
+                            <Copy size={13} /> نسخ
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="muted-caption" style={{ margin: '8px 0 12px' }}>
+                          {mobileStatus?.error
+                            ? mobileStatus.error
+                            : 'شغّل الرابط الأونلاين من هنا لمتابعة القضايا من الموبايل خارج المكتب (بدلاً من أيقونة السهم بجانب الساعة).'}
+                        </p>
+                      )}
+                      <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                        {mobileStatus?.status === 'running' || mobileStatus?.status === 'starting' ? (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            disabled={mobileActionBusy}
+                            onClick={handleStopTunnel}
+                          >
+                            <Power size={14} /> إيقاف الرابط الأونلاين
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={mobileActionBusy || !mobileStatus?.cloudflaredAvailable}
+                            onClick={handleStartTunnel}
+                          >
+                            <Globe size={14} /> تشغيل الرابط الأونلاين
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {users.length > 0 && (
+                    <div>
+                      <h4 style={{ margin: '8px 0 10px', fontSize: '0.95rem' }}>
+                        تحديد المستخدمين المسموح لهم بالاتصال من الموبايل
+                      </h4>
+                      <div className="table-responsive">
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>المستخدم</th>
+                              <th>الدور</th>
+                              <th>حالة الحساب</th>
+                              <th>الدخول من الموبايل</th>
+                              <th>تحكم</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {users.map((u) => {
+                              const allowed = u.allowMobileAccess !== false;
+                              return (
+                                <tr key={u.id}>
+                                  <td>
+                                    <strong>{u.fullName}</strong>{' '}
+                                    <span className="muted-caption" dir="ltr">({u.username})</span>
+                                  </td>
+                                  <td><RoleBadge role={u.role} /></td>
+                                  <td>
+                                    <span className={`badge ${u.isActive ? 'badge-success' : 'badge-danger'}`}>
+                                      {u.isActive ? 'نشط' : 'موقوف'}
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <span className={`badge ${allowed ? 'badge-success' : 'badge-danger'}`}>
+                                      {allowed ? 'مسموح بالموبايل' : 'موقوف عن الموبايل'}
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <button
+                                      type="button"
+                                      className={`btn btn-sm ${allowed ? 'btn-danger' : 'btn-primary'}`}
+                                      onClick={() => handleToggleUserMobileAccess(u, !allowed)}
+                                    >
+                                      {allowed ? 'إيقاف / فصل الموبايل' : 'سماح بالموبايل'}
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           </section>
         )}
@@ -772,6 +1093,8 @@ export function SettingsUsersPage({
         onConfirm={handleDelete}
         onCancel={() => setDeletingUser(null)}
       />
+
+      <MobileQrModal open={qrModalOpen} onClose={() => setQrModalOpen(false)} />
     </div>
   );
 }

@@ -28,6 +28,7 @@ import { SettingsRepository } from './repositories/settingsRepo.ts';
 import { TasksRepository } from './repositories/tasksRepo.ts';
 import { TermsRepository } from './repositories/termsRepo.ts';
 import { UsersRepository, detectDeviceInfo } from './repositories/usersRepo.ts';
+import { TunnelManager } from './services/tunnelManager.ts';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -356,7 +357,7 @@ function clearLoginFailures(key: string): void {
 
 export function createApiRouter(
   db: DatabaseSync,
-  options?: { backupDir?: string; port?: number; tunnelUrlFile?: string }
+  options?: { backupDir?: string; port?: number; tunnelUrlFile?: string; tunnelManager?: TunnelManager }
 ) {
   const clientsRepo = new ClientsRepository(db);
   const casesRepo = new CasesRepository(db);
@@ -376,6 +377,10 @@ export function createApiRouter(
   );
 
   function readTunnelUrl(): string {
+    if (options?.tunnelManager) {
+      const managed = options.tunnelManager.getActiveUrl();
+      if (managed) return managed;
+    }
     const file = options?.tunnelUrlFile?.trim();
     if (!file || !fs.existsSync(file)) return '';
     try {
@@ -1250,6 +1255,101 @@ export function createApiRouter(
         };
       }
 
+      // Admin-only Mobile Access & Online Tunnel Control (Client Admin — NOT Maintenance)
+      if (method === 'GET' && pathname === '/api/admin/mobile-access/status') {
+        if (currentUser.role !== 'admin') {
+          throw new AppError('إدارة التشغيل على الموبايل مخصصة لمدير المكتب فقط', 403);
+        }
+        const activePort = options?.port ?? Number(process.env.PORT || '3001');
+        const lanIp = getLocalLanIp();
+        const snap = options?.tunnelManager
+          ? options.tunnelManager.getStatus()
+          : {
+              status: readTunnelUrl() ? ('running' as const) : ('stopped' as const),
+              tunnelUrl: readTunnelUrl(),
+              cloudflaredAvailable: false,
+              managedByServer: false,
+              error: '',
+              startedAt: null
+            };
+        return {
+          statusCode: 200,
+          data: {
+            ...snap,
+            lanUrl: `http://${lanIp}:${activePort}`,
+            localUrl: `http://127.0.0.1:${activePort}`,
+            mobileAccessEnabled: usersRepo.isMobileAccessEnabled(),
+            licenseMobileLimit: licenseStatus.maxMobileDevices ?? null
+          }
+        };
+      }
+
+      if (method === 'POST' && pathname === '/api/admin/mobile-access/tunnel/start') {
+        if (currentUser.role !== 'admin') {
+          throw new AppError('تشغيل رابط الموبايل الأونلاين مخصص لمدير المكتب فقط', 403);
+        }
+        if (licenseStatus.maxMobileDevices === 0) {
+          throw new AppError('الدخول من الموبايل غير مفعّل ضمن باقة اشتراك هذا المكتب.', 403);
+        }
+        if (!options?.tunnelManager) {
+          throw new AppError('خدمة إدارة النفق الأونلاين غير متاحة في بيئة التشغيل الحالية.', 400);
+        }
+        const activePort = options?.port ?? Number(process.env.PORT || '3001');
+        const lanIp = getLocalLanIp();
+        const snap = options.tunnelManager.start();
+        return {
+          statusCode: 200,
+          data: {
+            ...snap,
+            lanUrl: `http://${lanIp}:${activePort}`,
+            localUrl: `http://127.0.0.1:${activePort}`,
+            mobileAccessEnabled: usersRepo.isMobileAccessEnabled(),
+            licenseMobileLimit: licenseStatus.maxMobileDevices ?? null
+          }
+        };
+      }
+
+      if (method === 'POST' && pathname === '/api/admin/mobile-access/tunnel/stop') {
+        if (currentUser.role !== 'admin') {
+          throw new AppError('إيقاف رابط الموبايل الأونلاين مخصص لمدير المكتب فقط', 403);
+        }
+        if (!options?.tunnelManager) {
+          throw new AppError('خدمة إدارة النفق الأونلاين غير متاحة في بيئة التشغيل الحالية.', 400);
+        }
+        const activePort = options?.port ?? Number(process.env.PORT || '3001');
+        const lanIp = getLocalLanIp();
+        const snap = options.tunnelManager.stop();
+        return {
+          statusCode: 200,
+          data: {
+            ...snap,
+            lanUrl: `http://${lanIp}:${activePort}`,
+            localUrl: `http://127.0.0.1:${activePort}`,
+            mobileAccessEnabled: usersRepo.isMobileAccessEnabled(),
+            licenseMobileLimit: licenseStatus.maxMobileDevices ?? null
+          }
+        };
+      }
+
+      if (method === 'PUT' && pathname === '/api/admin/mobile-access/policy') {
+        if (currentUser.role !== 'admin') {
+          throw new AppError('تعديل سياسة التشغيل على الموبايل مخصص لمدير المكتب فقط', 403);
+        }
+        const enabled = Boolean(body.mobileAccessEnabled);
+        usersRepo.setMobileAccessEnabled(enabled);
+        return { statusCode: 200, data: { ok: true, mobileAccessEnabled: enabled } };
+      }
+
+      const mobileUserMatch = pathname.match(/^\/api\/admin\/mobile-access\/users\/([^/]+)$/);
+      if (mobileUserMatch && method === 'PUT') {
+        if (currentUser.role !== 'admin') {
+          throw new AppError('تحديد صلاحيات الموبايل للمستخدمين مخصص لمدير المكتب فقط', 403);
+        }
+        const id = decodeURIComponent(mobileUserMatch[1]);
+        const updated = usersRepo.setMobileAccessForUser(id, Boolean(body.allowMobileAccess));
+        return { statusCode: 200, data: updated };
+      }
+
       // Active Devices & Sessions Management (Admin or Maintenance)
       if (method === 'GET' && pathname === '/api/sessions') {
         if (currentUser.role !== 'admin' && currentUser.role !== 'maintenance') {
@@ -1347,13 +1447,14 @@ export function createApiRouter(
 
 export function createAppServer(
   db: DatabaseSync,
-  options?: { staticDir?: string; backupDir?: string; port?: number; tunnelUrlFile?: string }
+  options?: { staticDir?: string; backupDir?: string; port?: number; tunnelUrlFile?: string; tunnelManager?: TunnelManager }
 ): http.Server {
   const settingsRepo = new SettingsRepository(db);
   const dispatch = createApiRouter(db, {
     backupDir: options?.backupDir,
     port: options?.port,
-    tunnelUrlFile: options?.tunnelUrlFile
+    tunnelUrlFile: options?.tunnelUrlFile,
+    tunnelManager: options?.tunnelManager
   });
 
   return http.createServer(async (req, res) => {
