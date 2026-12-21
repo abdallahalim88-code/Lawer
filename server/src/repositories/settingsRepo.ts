@@ -478,13 +478,51 @@ export class SettingsRepository {
     }
 
     const endpoint = `${base.onlineCheckUrl.replace(/\/+$/, '')}/api/public/license-check`;
+    let telemetry: {
+      officeName?: string;
+      activeUsers?: number;
+      activeDesktopDevices?: number;
+      activeMobileDevices?: number;
+    } = {};
+    try {
+      const officeRow = this.db
+        .prepare("SELECT office_name FROM office_settings WHERE id = 'default'")
+        .get() as { office_name?: string } | undefined;
+      const nowIso = new Date().toISOString();
+      const usersRow = this.db
+        .prepare("SELECT COUNT(*) AS count FROM users WHERE is_active = 1 AND role != 'maintenance' AND COALESCE(is_hidden, 0) = 0")
+        .get() as { count: number };
+      const deskRow = this.db
+        .prepare(
+          `SELECT COUNT(DISTINCT COALESCE(NULLIF(s.device_id, ''), s.token)) AS count
+           FROM sessions s JOIN users u ON u.id = s.user_id
+           WHERE s.device_type = 'desktop' AND s.expires_at > ? AND u.role != 'maintenance'`
+        )
+        .get(nowIso) as { count: number };
+      const mobRow = this.db
+        .prepare(
+          `SELECT COUNT(DISTINCT COALESCE(NULLIF(s.device_id, ''), s.token)) AS count
+           FROM sessions s JOIN users u ON u.id = s.user_id
+           WHERE s.device_type = 'mobile' AND s.expires_at > ? AND u.role != 'maintenance'`
+        )
+        .get(nowIso) as { count: number };
+      telemetry = {
+        officeName: (officeRow?.office_name ?? '').trim(),
+        activeUsers: usersRow.count,
+        activeDesktopDevices: deskRow.count,
+        activeMobileDevices: mobRow.count
+      };
+    } catch {
+      // telemetry is best-effort only
+    }
     try {
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           machineId: base.machineId,
-          subscriberId: base.subscriberId ?? undefined
+          subscriberId: base.subscriberId ?? undefined,
+          ...telemetry
         }),
         signal: AbortSignal.timeout(5000)
       });

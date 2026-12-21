@@ -186,7 +186,11 @@ export function createVendorRouter(db: DatabaseSync, options: VendorRouterOption
         const res = repo.recordCheckinAndBuildLease({
           machineId: String(body.machineId ?? ''),
           subscriberId: typeof body.subscriberId === 'string' ? body.subscriberId : undefined,
-          ip: context.clientIp
+          ip: context.clientIp,
+          officeName: typeof body.officeName === 'string' ? body.officeName : undefined,
+          activeUsers: typeof body.activeUsers === 'number' ? body.activeUsers : null,
+          activeDesktopDevices: typeof body.activeDesktopDevices === 'number' ? body.activeDesktopDevices : null,
+          activeMobileDevices: typeof body.activeMobileDevices === 'number' ? body.activeMobileDevices : null
         });
         return { statusCode: 200, data: res };
       }

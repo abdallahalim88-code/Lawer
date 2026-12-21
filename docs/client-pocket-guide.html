@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>دليل الجيب السريع للعميل — سند سيستم</title>
+  <style>
+    :root {
+      --navy: #14284b;
+      --navy-light: #203b6b;
+      --gold: #b88b2e;
+      --gold-bg: #fdf8ec;
+      --bg: #f6f8fb;
+      --card: #ffffff;
+      --ink: #1e293b;
+      --muted: #52627a;
+      --border: #dfe6f0;
+      --ok: #15803d;
+      --ok-bg: #effaf3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px 40px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      line-height: 1.7;
+    }
+    .wrap {
+      max-width: 820px;
+      margin: 0 auto;
+    }
+    .hero {
+      background: linear-gradient(135deg, var(--navy), var(--navy-light));
+      color: #fff;
+      border-radius: 18px;
+      padding: 28px 28px 24px;
+      border-bottom: 4px solid var(--gold);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .hero h1 {
+      margin: 0 0 6px;
+      font-size: 1.55rem;
+      letter-spacing: -0.2px;
+    }
+    .hero p {
+      margin: 0;
+      color: rgba(255,255,255,0.88);
+      font-size: 0.95rem;
+    }
+    .print-btn {
+      background: var(--gold);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 18px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .print-btn:hover { filter: brightness(1.06); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 22px;
+      margin-top: 14px;
+      page-break-inside: avoid;
+    }
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 1.08rem;
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .num {
+      display: inline-flex;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: var(--navy);
+      color: #fff;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.85rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    ol, ul {
+      margin: 0;
+      padding-right: 20px;
+    }
+    li { margin-bottom: 6px; }
+    .tip {
+      margin-top: 10px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--gold-bg);
+      border: 1px solid #ead8a8;
+      color: #6b4f12;
+      font-size: 0.9rem;
+    }
+    .ok-box {
+      margin-top: 10px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--ok-bg);
+      border: 1px solid #bfe6cc;
+      color: var(--ok);
+      font-size: 0.9rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-top: 6px;
+    }
+    .mini {
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fafcff;
+      font-size: 0.88rem;
+    }
+    .mini strong { color: var(--navy); display: block; margin-bottom: 2px; }
+    code {
+      background: #eef2f7;
+      padding: 1px 6px;
+      border-radius: 6px;
+      direction: ltr;
+      display: inline-block;
+      font-size: 0.85em;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6px;
+      font-size: 0.9rem;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      text-align: right;
+      vertical-align: top;
+    }
+    th { background: #f1f5fb; color: var(--navy); }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.82rem;
+      margin-top: 18px;
+    }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .print-btn { display: none; }
+      .card { border-color: #d5dce6; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div>
+        <h1>⚖️ دليل الجيب السريع — سند سيستم</h1>
+        <p>كل ما تحتاجه لتثبيت وتشغيل وإدارة مكتبك في دقائق</p>
+      </div>
+      <button class="print-btn" onclick="window.print()">طباعة / حفظ كـ PDF</button>
+    </header>
+
+    <section class="card">
+      <h2><span class="num">1</span> التثبيت والتفعيل لأول مرة</h2>
+      <ol>
+        <li>شغّل ملف التثبيت <code>SanadSystem-Setup.exe</code> واتبع الخطوات (لا يحتاج أي برامج إضافية).</li>
+        <li>افتح اختصار <strong>«سند سيستم»</strong> من سطح المكتب.</li>
+        <li>من شاشة التفعيل اضغط <strong>«نسخ»</strong> بجانب <code>Machine ID</code> وأرسله للدعم الفني.</li>
+        <li>الصق <strong>مفتاح التفعيل (Serial Key)</strong> واضغط <strong>«تفعيل»</strong>.</li>
+      </ol>
+      <div class="ok-box">✓ عند تحديث البرنامج مستقبلًا، تبقى جميع بيانات مكتبك وملفاتك محفوظة تلقائيًا.</div>
+    </section>
+
+    <section class="card">
+      <h2><span class="num">2</span> معالج الإعداد الأولي للمكتب</h2>
+      <ol>
+        <li>أدخل <strong>اسم المكتب</strong> واسم المستشار المسؤول.</li>
+        <li>ارفع <strong>شعار المكتب</strong> (اختياري — بحد أقصى <code>650 KB</code>).</li>
+        <li>أنشئ حساب <strong>مدير المكتب (Admin)</strong> واحفظ اسم المستخدم وكلمة المرور في مكان آمن.</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2><span class="num">3</span> التشغيل على الموبايل وحماية الوصول (من حساب المدير فقط)</h2>
+      <p style="margin:0 0 8px;">ادخل إلى <strong>المستخدمين والإعدادات (<code>/settings</code>)</strong> ← قسم <strong>«التحكم في التشغيل على الموبايل»</strong>:</p>
+      <div class="grid">
+        <div class="mini">
+          <strong>داخل المكتب (Wi-Fi)</strong>
+          اضغط <strong>«ربط موبايل جديد (QR)»</strong> وامسح الكود بكاميرا الموبايل.
+        </div>
+        <div class="mini">
+          <strong>خارج المكتب (أونلاين)</strong>
+          اضغط <strong>«تشغيل الرابط الأونلاين»</strong> وانتظر حتى تظهر حالة <strong>«يعمل أونلاين»</strong> ثم امسح الكود.
+        </div>
+        <div class="mini">
+          <strong>تثبيت كتطبيق (PWA)</strong>
+          من متصفح الموبايل اختر <strong>«إضافة إلى الشاشة الرئيسية»</strong>.
+        </div>
+        <div class="mini">
+          <strong>التحكم والأمان</strong>
+          اسمح أو امنع أي مستخدم من الموبايل، أو افصل أي جهاز، أو اضغط <strong>«إيقاف جميع الموبايلات الآن»</strong>.
+        </div>
+      </div>
+      <div class="tip">ملاحظة: للمتابعة من خارج المكتب عبر الرابط الأونلاين، اترك جهاز المكتب شغالًا ومتصلًا بالإنترنت.</div>
+    </section>
+
+    <section class="card">
+      <h2><span class="num">4</span> اختصارات ومزايا يومية سريعة</h2>
+      <ul>
+        <li><strong>البحث الفوري:</strong> اضغط <code>Ctrl + K</code> من أي شاشة للبحث في العملاء والقضايا والمستندات.</li>
+        <li><strong>التقارير والطباعة:</strong> تقرير عميل منفصل، تقرير قضية، رول جلسات، وتقرير شامل جاهز للطباعة.</li>
+        <li><strong>النسخ الاحتياطي:</strong> يتم تلقائيًا يوميًا داخل <code>data\backups</code>، ويمكنك تحميل نسخة فورية من <strong>الإعدادات</strong>.</li>
+        <li><strong>تغيير الألوان:</strong> اختر ما يناسبك من 6 ثيمات (بما فيها الوضع الليلي).</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2><span class="num">5</span> حلول سريعة لأكثر الأسئلة</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>الموقف</th>
+            <th>الحل السريع</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>الرابط الأونلاين لا يفتح فورًا</td>
+            <td>انتظر 20–30 ثانية ثم اضغط Reload، أو جرّب فتحه على بيانات الهاتف (4G/5G).</td>
+          </tr>
+          <tr>
+            <td>تجاوز عدد الأجهزة المسموح بها</td>
+            <td>من <strong>الإعدادات ← الأجهزة المتصلة</strong> اضغط <strong>«إنهاء الجلسة»</strong> لجهاز قديم أو اطلب الترقية.</td>
+          </tr>
+          <tr>
+            <td>موظف غادر المكتب</td>
+            <td>من <strong>الإعدادات</strong> أوقف حسابه أو امنعه من الموبايل وافصل جلساته فورًا.</td>
+          </tr>
+          <tr>
+            <td>إغلاق البرنامج بالكامل</td>
+            <td>كليك يمين على أيقونة «سند سيستم» بجانب الساعة ← <strong>«إغلاق النظام وإيقاف الخادم»</strong>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      سند سيستم لإدارة وأرشفة مكاتب المحاماة — دليل الجيب السريع للعميل
+    </footer>
+  </div>
+</body>
+</html>

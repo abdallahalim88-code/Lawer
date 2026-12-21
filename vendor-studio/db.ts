@@ -35,6 +35,11 @@ export interface SubscriberRecord {
   onlineCheckUrl: string;
   lastCheckinAt: string;
   lastCheckinIp: string;
+  lastOfficeName: string;
+  lastActiveUsers: number | null;
+  lastDesktopSessions: number | null;
+  lastMobileSessions: number | null;
+  isOnline: boolean;
   daysRemaining: number | null;
   createdAt: string;
   updatedAt: string;
@@ -139,6 +144,10 @@ export function createVendorDatabase(dbPath: string): DatabaseSync {
       online_check_url TEXT NOT NULL DEFAULT '',
       last_checkin_at TEXT NOT NULL DEFAULT '',
       last_checkin_ip TEXT NOT NULL DEFAULT '',
+      last_office_name TEXT NOT NULL DEFAULT '',
+      last_active_users INTEGER,
+      last_desktop_sessions INTEGER,
+      last_mobile_sessions INTEGER,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -173,6 +182,10 @@ export function createVendorDatabase(dbPath: string): DatabaseSync {
   if (!subCols.has('online_check_url')) db.exec("ALTER TABLE subscribers ADD COLUMN online_check_url TEXT NOT NULL DEFAULT ''");
   if (!subCols.has('last_checkin_at')) db.exec("ALTER TABLE subscribers ADD COLUMN last_checkin_at TEXT NOT NULL DEFAULT ''");
   if (!subCols.has('last_checkin_ip')) db.exec("ALTER TABLE subscribers ADD COLUMN last_checkin_ip TEXT NOT NULL DEFAULT ''");
+  if (!subCols.has('last_office_name')) db.exec("ALTER TABLE subscribers ADD COLUMN last_office_name TEXT NOT NULL DEFAULT ''");
+  if (!subCols.has('last_active_users')) db.exec('ALTER TABLE subscribers ADD COLUMN last_active_users INTEGER');
+  if (!subCols.has('last_desktop_sessions')) db.exec('ALTER TABLE subscribers ADD COLUMN last_desktop_sessions INTEGER');
+  if (!subCols.has('last_mobile_sessions')) db.exec('ALTER TABLE subscribers ADD COLUMN last_mobile_sessions INTEGER');
 
   const ownerUsername = (process.env.SANAD_VENDOR_USER || 'owner').trim();
   const ownerPassword = process.env.SANAD_VENDOR_PASS || 'REMOVED_COMPROMISED_SECRET';
@@ -227,6 +240,14 @@ function mapSubscriber(row: Record<string, unknown>): SubscriberRecord {
     onlineCheckUrl: String(row.online_check_url ?? ''),
     lastCheckinAt: String(row.last_checkin_at ?? ''),
     lastCheckinIp: String(row.last_checkin_ip ?? ''),
+    lastOfficeName: String(row.last_office_name ?? ''),
+    lastActiveUsers: parseNullableInt(row.last_active_users, 0),
+    lastDesktopSessions: parseNullableInt(row.last_desktop_sessions, 0),
+    lastMobileSessions: parseNullableInt(row.last_mobile_sessions, 0),
+    isOnline: (() => {
+      const ts = row.last_checkin_at ? Date.parse(String(row.last_checkin_at)) : NaN;
+      return !Number.isNaN(ts) && Date.now() - ts <= 15 * 60 * 1000;
+    })(),
     daysRemaining,
     createdAt: String(row.created_at ?? ''),
     updatedAt: String(row.updated_at ?? '')
@@ -342,14 +363,20 @@ export class VendorRepository {
       items = items.filter(
         (s) =>
           s.officeName.toLowerCase().includes(q) ||
+          s.lastOfficeName.toLowerCase().includes(q) ||
           s.contactName.toLowerCase().includes(q) ||
           s.phone.toLowerCase().includes(q) ||
           s.machineId.toLowerCase().includes(q) ||
+          s.lastCheckinIp.toLowerCase().includes(q) ||
           s.email.toLowerCase().includes(q)
       );
     }
     if (filters?.status && filters.status !== 'all') {
-      items = items.filter((s) => s.status === filters.status);
+      if (filters.status === 'online') {
+        items = items.filter((s) => s.isOnline);
+      } else {
+        items = items.filter((s) => s.status === filters.status);
+      }
     }
     if (filters?.plan && filters.plan !== 'all') {
       items = items.filter((s) => s.plan.toUpperCase() === filters.plan!.toUpperCase());
@@ -710,6 +737,10 @@ export class VendorRepository {
     machineId: string;
     subscriberId?: string;
     ip?: string;
+    officeName?: string;
+    activeUsers?: number | null;
+    activeDesktopDevices?: number | null;
+    activeMobileDevices?: number | null;
   }): { ok: boolean; status: string; leaseToken: string } {
     const machineId = (input.machineId ?? '').trim().toUpperCase();
     if (!machineId || machineId.length < 8) {
@@ -744,9 +775,31 @@ export class VendorRepository {
     }
 
     const sub = mapSubscriber(row);
+    const activeUsers = parseNullableInt(input.activeUsers, 0);
+    const activeDesktop = parseNullableInt(input.activeDesktopDevices, 0);
+    const activeMobile = parseNullableInt(input.activeMobileDevices, 0);
+    const reportedOffice = (input.officeName ?? '').trim().slice(0, 120);
     this.db
-      .prepare('UPDATE subscribers SET last_checkin_at = ?, last_checkin_ip = ? WHERE id = ?')
-      .run(verifiedAt, (input.ip ?? '').slice(0, 64), sub.id);
+      .prepare(
+        `UPDATE subscribers
+         SET last_checkin_at = ?,
+             last_checkin_ip = ?,
+             last_office_name = CASE WHEN ? != '' THEN ? ELSE last_office_name END,
+             last_active_users = COALESCE(?, last_active_users),
+             last_desktop_sessions = COALESCE(?, last_desktop_sessions),
+             last_mobile_sessions = COALESCE(?, last_mobile_sessions)
+         WHERE id = ?`
+      )
+      .run(
+        verifiedAt,
+        (input.ip ?? '').slice(0, 64),
+        reportedOffice,
+        reportedOffice,
+        activeUsers,
+        activeDesktop,
+        activeMobile,
+        sub.id
+      );
 
     const graceDays = sub.maxOfflineDays;
     const validUntilMs =

@@ -725,6 +725,7 @@ export function renderVendorStudioHtml(): string {
           <input id="sub-search" type="search" placeholder="بحث بالاسم / الهاتف / Machine ID..." style="background:var(--bg);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 10px;" />
           <select id="sub-status-filter" style="background:var(--bg);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 10px;">
             <option value="all">كل الحالات</option>
+            <option value="online">🟢 المتصلون الآن</option>
             <option value="active">نشط (PRO)</option>
             <option value="trial">تجريبي (TRIAL)</option>
             <option value="suspended">موقوف</option>
@@ -1164,14 +1165,27 @@ export function renderVendorStudioHtml(): string {
           ? '<div style="font-size:0.72rem;color:var(--gold);">🌐 ' + (s.maxOfflineDays === 0 ? 'أونلاين فقط' : ('كل ' + s.maxOfflineDays + ' يوم')) + '</div>'
           : '';
         const lastSeen = s.lastCheckinAt
-          ? '<div style="font-size:0.7rem;color:var(--muted);">آخر اتصال: ' + escapeHtml(s.lastCheckinAt.slice(0, 16).replace('T', ' ')) + '</div>'
+          ? '<div style="font-size:0.72rem;margin-top:3px;">' +
+              (s.isOnline
+                ? '<span style="color:#15803d;font-weight:700;">● متصل الآن</span>'
+                : '<span style="color:var(--muted);">آخر اتصال: ' + escapeHtml(s.lastCheckinAt.slice(0, 16).replace('T', ' ')) + '</span>') +
+              (s.lastCheckinIp ? ' <span dir="ltr" style="color:var(--muted);font-family:Consolas,monospace;">(' + escapeHtml(s.lastCheckinIp) + ')</span>' : '') +
+            '</div>'
+          : '<div style="font-size:0.7rem;color:var(--muted);margin-top:3px;">لم يتصل أونلاين بعد</div>';
+        const liveUsage = (s.lastActiveUsers != null || s.lastDesktopSessions != null || s.lastMobileSessions != null)
+          ? '<div style="font-size:0.72rem;color:var(--gold);margin-top:2px;">المتصل فعلياً: ' +
+              '👤 ' + (s.lastActiveUsers ?? 0) + ' · 💻 ' + (s.lastDesktopSessions ?? 0) + ' · 📱 ' + (s.lastMobileSessions ?? 0) +
+            '</div>'
+          : '';
+        const officeSub = s.lastOfficeName && s.lastOfficeName !== s.officeName
+          ? '<div style="font-size:0.72rem;color:var(--gold);">اسم المكتب الفعلي: ' + escapeHtml(s.lastOfficeName) + '</div>'
           : '';
         return '<tr>' +
-          '<td><strong>' + escapeHtml(s.officeName) + '</strong><div style="font-size:0.76rem;color:var(--muted);">' + escapeHtml(s.contactName || '—') + '</div></td>' +
+          '<td><strong>' + escapeHtml(s.officeName) + '</strong>' + officeSub + '<div style="font-size:0.76rem;color:var(--muted);">' + escapeHtml(s.contactName || '—') + '</div></td>' +
           '<td dir="ltr">' + escapeHtml(s.phone || '—') + '</td>' +
           '<td><code dir="ltr" style="color:var(--gold);font-family:Consolas,monospace;">' + escapeHtml(s.machineId) + '</code></td>' +
           '<td><span class="badge b-plan">' + escapeHtml(s.plan) + '</span><div style="font-size:0.76rem;color:var(--muted);">' + escapeHtml(exp + rem) + '</div></td>' +
-          '<td><div style="font-size:0.78rem;white-space:nowrap;">' + quotas + '</div>' + offlineBadge + lastSeen + '</td>' +
+          '<td><div style="font-size:0.78rem;white-space:nowrap;">' + quotas + '</div>' + offlineBadge + liveUsage + lastSeen + '</td>' +
           '<td><span class="badge b-' + escapeHtml(s.status) + '">' + (statusLabels[s.status] || s.status) + '</span></td>' +
           '<td>' + Number(s.pricePaid || 0).toLocaleString('ar-EG') + ' ' + escapeHtml(s.currency || 'ج.م') + '</td>' +
           '<td><div class="row-actions">' +
