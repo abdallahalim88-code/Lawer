@@ -688,6 +688,7 @@ export function renderVendorStudioHtml(): string {
                   <input id="kg-check-url" type="text" dir="ltr" placeholder="https://vendor.yourdomain.com" />
                   <button type="button" class="btn btn-secondary btn-sm" id="btn-fill-check-url" style="white-space:nowrap;">استخدام رابط النفق</button>
                 </div>
+                <div id="kg-check-url-hint" style="font-size:0.74rem;color:var(--muted);margin-top:4px;"></div>
               </div>
             </div>
           </div>
@@ -1118,9 +1119,23 @@ export function renderVendorStudioHtml(): string {
           $('tunnel-url-chip').textContent = ov.tunnelUrl;
           $('tunnel-url-chip').classList.remove('hidden');
           $('btn-copy-tunnel').classList.remove('hidden');
+          const checkInput = $('kg-check-url');
+          if (checkInput && !checkInput.value.trim()) {
+            checkInput.value = ov.tunnelUrl;
+          }
+          const hint = $('kg-check-url-hint');
+          if (hint) {
+            hint.textContent = '✓ مرتبط تلقائيًا برابط النفق النشط حاليًا (يُفضّل استخدام دومين ثابت للعملاء الدائمين).';
+            hint.style.color = 'var(--success, #16a34a)';
+          }
         } else {
           $('tunnel-url-chip').classList.add('hidden');
           $('btn-copy-tunnel').classList.add('hidden');
+          const hint = $('kg-check-url-hint');
+          if (hint) {
+            hint.textContent = 'شغّل رابط النفق الأونلاين للربط التلقائي، أو أدخل رابط دومين ثابت للوحة المطور.';
+            hint.style.color = 'var(--muted)';
+          }
         }
         renderSubscribers();
       } catch (e) {

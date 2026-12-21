@@ -298,7 +298,15 @@ export function createVendorRouter(db: DatabaseSync, options: VendorRouterOption
       }
 
       if (method === 'POST' && pathname === '/api/vendor/licenses/generate') {
-        const res = repo.issueLicense(body as never);
+        const input = { ...(body as Record<string, unknown>) };
+        const rawCheckUrl = typeof input.onlineCheckUrl === 'string' ? input.onlineCheckUrl.trim() : '';
+        if (!rawCheckUrl) {
+          const activeTunnel = readTunnelUrl();
+          if (activeTunnel) {
+            input.onlineCheckUrl = activeTunnel;
+          }
+        }
+        const res = repo.issueLicense(input as never);
         return { statusCode: 201, data: res };
       }
 

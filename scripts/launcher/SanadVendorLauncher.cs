@@ -605,6 +605,96 @@ namespace SanadVendorLauncher
             catch { }
         }
 
+        private bool WaitForTunnelReady(string url, int timeoutSeconds)
+        {
+            string host = "";
+            try
+            {
+                host = new Uri(url).Host;
+            }
+            catch
+            {
+                return false;
+            }
+
+            try
+            {
+                ServicePointManager.SecurityProtocol = ServicePointManager.SecurityProtocol | (SecurityProtocolType)3072;
+            }
+            catch
+            {
+            }
+
+            DateTime deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (_exiting) return false;
+                lock (_tunnelLock)
+                {
+                    if (_tunnelUrl != url) return false;
+                }
+
+                bool dnsOk = false;
+                try
+                {
+                    IPAddress[] addrs = Dns.GetHostAddresses(host);
+                    dnsOk = addrs != null && addrs.Length > 0;
+                }
+                catch
+                {
+                    dnsOk = false;
+                }
+
+                if (dnsOk)
+                {
+                    HttpWebResponse resp = null;
+                    try
+                    {
+                        HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                        req.Method = "GET";
+                        req.Timeout = 4000;
+                        req.ReadWriteTimeout = 4000;
+                        req.AllowAutoRedirect = false;
+                        req.KeepAlive = false;
+                        req.UserAgent = "SanadVendor-TunnelCheck/1.0";
+                        resp = (HttpWebResponse)req.GetResponse();
+                        int code = (int)resp.StatusCode;
+                        if (code >= 200 && code < 500)
+                        {
+                            return true;
+                        }
+                    }
+                    catch (WebException wex)
+                    {
+                        HttpWebResponse errResp = wex.Response as HttpWebResponse;
+                        if (errResp != null)
+                        {
+                            int code = (int)errResp.StatusCode;
+                            errResp.Close();
+                            if (code >= 200 && code < 500)
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                    }
+                    finally
+                    {
+                        if (resp != null)
+                        {
+                            try { resp.Close(); } catch { }
+                        }
+                    }
+                }
+
+                Thread.Sleep(1500);
+            }
+
+            return false;
+        }
+
         private void OnTunnelOutput(object sender, DataReceivedEventArgs e)
         {
             if (string.IsNullOrEmpty(e.Data)) return;
@@ -630,23 +720,66 @@ namespace SanadVendorLauncher
                     _uiMarshaller.BeginInvoke((MethodInvoker)delegate
                     {
                         if (_exiting) return;
+                        lock (_tunnelLock) { if (_tunnelUrl != foundUrl) return; }
                         try { Clipboard.SetText(foundUrl); } catch { }
-                        _trayIcon.ShowBalloonTip(4000, "Sanad Vendor Studio", "رابط الموبايل جاهز وتم نسخه:\n" + foundUrl, ToolTipIcon.Info);
-                        _tunnelMenuItem.Text = "إيقاف رابط الموبايل (" + foundUrl + ")";
+                        _tunnelMenuItem.Text = "إيقاف رابط الموبايل (جارٍ التفعيل...)";
                         _copyTunnelItem.Visible = true;
-                        MessageBox.Show(
-                            "رابط التحكم في لوحة المطور من الموبايل جاهز وتم نسخه:\n\n" + foundUrl +
-                            "\n\nافتحه على هاتفك وأدخل اسم المستخدم (owner) وكلمة المرور لإدارة التراخيص والمشتركين عن بُعد.",
-                            "Sanad Vendor Studio",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Information,
-                            MessageBoxDefaultButton.Button1,
-                            MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign
-                        );
+                        _trayIcon.ShowBalloonTip(4000, "Sanad Vendor Studio", "جارٍ التحقق من تفعيل DNS للرابط الأونلاين...", ToolTipIcon.Info);
                     });
                 }
             }
             catch { }
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool ready = WaitForTunnelReady(foundUrl, 35);
+                if (_exiting) return;
+                lock (_tunnelLock) { if (_tunnelUrl != foundUrl) return; }
+
+                try
+                {
+                    if (_uiMarshaller != null && _uiMarshaller.IsHandleCreated)
+                    {
+                        _uiMarshaller.BeginInvoke((MethodInvoker)delegate
+                        {
+                            if (_exiting) return;
+                            lock (_tunnelLock) { if (_tunnelUrl != foundUrl) return; }
+                            try { Clipboard.SetText(foundUrl); } catch { }
+                            _tunnelMenuItem.Text = "إيقاف رابط الموبايل (" + foundUrl + ")";
+                            _copyTunnelItem.Visible = true;
+
+                            if (ready)
+                            {
+                                _trayIcon.ShowBalloonTip(4000, "Sanad Vendor Studio", "رابط الموبايل جاهز ويعمل وتم نسخه:\n" + foundUrl, ToolTipIcon.Info);
+                                MessageBox.Show(
+                                    "رابط التحكم في لوحة المطور من الموبايل جاهز ويعمل وتم نسخه:\n\n" + foundUrl +
+                                    "\n\nافتحه على هاتفك وأدخل اسم المستخدم (owner) وكلمة المرور لإدارة التراخيص والمشتركين عن بُعد.",
+                                    "Sanad Vendor Studio",
+                                    MessageBoxButtons.OK,
+                                    MessageBoxIcon.Information,
+                                    MessageBoxDefaultButton.Button1,
+                                    MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign
+                                );
+                            }
+                            else
+                            {
+                                _trayIcon.ShowBalloonTip(6000, "Sanad Vendor Studio", "تم إنشاء الرابط وقد يستغرق DNS لحظات:\n" + foundUrl, ToolTipIcon.Warning);
+                                MessageBox.Show(
+                                    "تم إنشاء رابط الموبايل ونسخه:\n\n" + foundUrl +
+                                    "\n\nلكن شبكة الإنترنت الحالية لم تتعرف على الرابط بعد (قد يستغرق انتشار DNS دقيقة إضافية).\n" +
+                                    "جرّب فتحه من بيانات الهاتف (4G/5G) أو بعد لحظات.",
+                                    "Sanad Vendor Studio",
+                                    MessageBoxButtons.OK,
+                                    MessageBoxIcon.Warning,
+                                    MessageBoxDefaultButton.Button1,
+                                    MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign
+                                );
+                            }
+                        });
+                    }
+                }
+                catch { }
+            });
         }
 
         private string FindCloudflared()

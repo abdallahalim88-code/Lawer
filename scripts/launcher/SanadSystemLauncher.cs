@@ -894,6 +894,97 @@ namespace SanadSystemLauncher
             }
         }
 
+        private bool WaitForTunnelReady(string url, int timeoutSeconds)
+        {
+            string host = "";
+            try
+            {
+                host = new Uri(url).Host;
+            }
+            catch
+            {
+                return false;
+            }
+
+            try
+            {
+                // Ensure TLS 1.2 is enabled on .NET Framework for HTTPS probes to Cloudflare
+                ServicePointManager.SecurityProtocol = ServicePointManager.SecurityProtocol | (SecurityProtocolType)3072;
+            }
+            catch
+            {
+            }
+
+            DateTime deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (_exiting) return false;
+                lock (_tunnelLock)
+                {
+                    if (_tunnelUrl != url) return false;
+                }
+
+                bool dnsOk = false;
+                try
+                {
+                    IPAddress[] addrs = Dns.GetHostAddresses(host);
+                    dnsOk = addrs != null && addrs.Length > 0;
+                }
+                catch
+                {
+                    dnsOk = false;
+                }
+
+                if (dnsOk)
+                {
+                    HttpWebResponse resp = null;
+                    try
+                    {
+                        HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                        req.Method = "GET";
+                        req.Timeout = 4000;
+                        req.ReadWriteTimeout = 4000;
+                        req.AllowAutoRedirect = false;
+                        req.KeepAlive = false;
+                        req.UserAgent = "SanadSystem-TunnelCheck/1.0";
+                        resp = (HttpWebResponse)req.GetResponse();
+                        int code = (int)resp.StatusCode;
+                        if (code >= 200 && code < 500)
+                        {
+                            return true;
+                        }
+                    }
+                    catch (WebException wex)
+                    {
+                        HttpWebResponse errResp = wex.Response as HttpWebResponse;
+                        if (errResp != null)
+                        {
+                            int code = (int)errResp.StatusCode;
+                            errResp.Close();
+                            if (code >= 200 && code < 500)
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                    }
+                    finally
+                    {
+                        if (resp != null)
+                        {
+                            try { resp.Close(); } catch { }
+                        }
+                    }
+                }
+
+                Thread.Sleep(1500);
+            }
+
+            return false;
+        }
+
         private void OnTunnelOutput(object sender, DataReceivedEventArgs e)
         {
             if (string.IsNullOrEmpty(e.Data)) return;
@@ -919,30 +1010,82 @@ namespace SanadSystemLauncher
                     _uiMarshaller.BeginInvoke((MethodInvoker)delegate
                     {
                         if (_exiting) return;
+                        lock (_tunnelLock) { if (_tunnelUrl != foundUrl) return; }
                         try { Clipboard.SetText(foundUrl); } catch { }
-                        _trayIcon.ShowBalloonTip(5000, "الرابط الأونلاين جاهز", "تم نسخ الرابط:\n" + foundUrl, ToolTipIcon.Info);
-                        _tunnelMenuItem.Text = "إيقاف الرابط الأونلاين (" + foundUrl + ")";
+                        _tunnelMenuItem.Text = "إيقاف الرابط الأونلاين (جارٍ التفعيل...)";
                         _copyTunnelUrlMenuItem.Visible = true;
-                        DialogResult openNow = MessageBox.Show(
-                            "تم تشغيل الرابط الأونلاين بنجاح وتم نسخه تلقائياً للحافظة:\n\n" +
-                            foundUrl +
-                            "\n\nيمكنك إرساله الآن للموبايل أو لأي جهاز للوصول للنظام.\nهل تريد فتح الرابط الأونلاين في المتصفح الآن؟",
-                            "الرابط الأونلاين جاهز | Sanad System",
-                            MessageBoxButtons.YesNo,
-                            MessageBoxIcon.Information,
-                            MessageBoxDefaultButton.Button1,
-                            MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign
-                        );
-                        if (openNow == DialogResult.Yes)
-                        {
-                            Program.OpenInDefaultBrowser(foundUrl);
-                        }
+                        _trayIcon.ShowBalloonTip(4000, "جارٍ تجهيز الرابط الأونلاين", "تم إنشاء الرابط ويتم التحقق من تفعيل DNS قبل فتحه...", ToolTipIcon.Info);
                     });
                 }
             }
             catch
             {
             }
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool ready = WaitForTunnelReady(foundUrl, 35);
+                if (_exiting) return;
+                lock (_tunnelLock) { if (_tunnelUrl != foundUrl) return; }
+
+                try
+                {
+                    if (_uiMarshaller != null && _uiMarshaller.IsHandleCreated)
+                    {
+                        _uiMarshaller.BeginInvoke((MethodInvoker)delegate
+                        {
+                            if (_exiting) return;
+                            lock (_tunnelLock) { if (_tunnelUrl != foundUrl) return; }
+                            try { Clipboard.SetText(foundUrl); } catch { }
+                            _tunnelMenuItem.Text = "إيقاف الرابط الأونلاين (" + foundUrl + ")";
+                            _copyTunnelUrlMenuItem.Visible = true;
+
+                            if (ready)
+                            {
+                                _trayIcon.ShowBalloonTip(5000, "الرابط الأونلاين جاهز ويعمل", "تم التحقق من عمل الرابط ونسخه:\n" + foundUrl, ToolTipIcon.Info);
+                                DialogResult openNow = MessageBox.Show(
+                                    "تم تفعيل الرابط الأونلاين والتحقق من عمله بنجاح، وتم نسخه تلقائياً للحافظة:\n\n" +
+                                    foundUrl +
+                                    "\n\nيمكنك إرساله الآن للموبايل أو لأي جهاز للوصول للنظام.\nهل تريد فتح الرابط الأونلاين في المتصفح الآن؟",
+                                    "الرابط الأونلاين جاهز | Sanad System",
+                                    MessageBoxButtons.YesNo,
+                                    MessageBoxIcon.Information,
+                                    MessageBoxDefaultButton.Button1,
+                                    MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign
+                                );
+                                if (openNow == DialogResult.Yes)
+                                {
+                                    Program.OpenInDefaultBrowser(foundUrl);
+                                }
+                            }
+                            else
+                            {
+                                _trayIcon.ShowBalloonTip(6000, "تم إنشاء الرابط الأونلاين", "قد يستغرق انتشار DNS لحظات إضافية:\n" + foundUrl, ToolTipIcon.Warning);
+                                DialogResult openNow = MessageBox.Show(
+                                    "تم إنشاء الرابط الأونلاين ونسخه للحافظة:\n\n" +
+                                    foundUrl +
+                                    "\n\nلكن شبكة الإنترنت الحالية لم تتعرف على الرابط بعد (انتشار DNS قد يستغرق دقيقة إضافية).\n" +
+                                    "• جرّب فتحه على الموبايل عبر بيانات الهاتف (4G/5G).\n" +
+                                    "• أو اضغط Reload في المتصفح بعد قليل.\n\n" +
+                                    "هل تريد محاولة فتحه في المتصفح الآن؟",
+                                    "الرابط الأونلاين قيد التفعيل | Sanad System",
+                                    MessageBoxButtons.YesNo,
+                                    MessageBoxIcon.Warning,
+                                    MessageBoxDefaultButton.Button2,
+                                    MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign
+                                );
+                                if (openNow == DialogResult.Yes)
+                                {
+                                    Program.OpenInDefaultBrowser(foundUrl);
+                                }
+                            }
+                        });
+                    }
+                }
+                catch
+                {
+                }
+            });
         }
 
         private string FindCloudflared()
