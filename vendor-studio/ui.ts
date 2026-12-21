@@ -943,6 +943,8 @@ export function renderVendorStudioHtml(): string {
   <div id="toast" class="toast hidden"></div>
 
   <script>
+    const $ = (id) => document.getElementById(id);
+
     const THEMES = [
       { id: 'obsidian-dark', name: 'الوضع الليلي', c1: '#0f172a', c2: '#d4a84f', c3: '#08101c', bar: '#08101c' },
       { id: 'classic-navy', name: 'الكحلي الملكي', c1: '#11243d', c2: '#a88244', c3: '#f6f5f0', bar: '#11243d' },
@@ -980,8 +982,6 @@ export function renderVendorStudioHtml(): string {
       coreThemeId: 'classic-navy',
       buildPollTimer: null
     };
-
-    const $ = (id) => document.getElementById(id);
 
     function toast(msg) {
       const el = $('toast');

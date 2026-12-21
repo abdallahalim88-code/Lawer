@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '../../client/src/App';
+import { renderVendorStudioHtml } from '../../vendor-studio/ui';
 
 vi.mock('qrcode', () => ({
   default: {
@@ -1425,5 +1426,88 @@ describe('Arabic RTL Law Office Production UI', () => {
     await waitFor(() => {
       expect(screen.getByText('تثبيت سند سيستم كتطبيق على الموبايل')).toBeInTheDocument();
     });
+  });
+
+  it('executes Sanad Vendor Studio inline script with zero runtime errors, logs in, and switches themes live', async () => {
+    const html = renderVendorStudioHtml();
+    const headMatch = html.match(/<head>([\s\S]*?)<\/head>/i);
+    const bodyMatch = html.match(/<body>([\s\S]*?)<\/body>/i);
+    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/i);
+    expect(headMatch?.[1]).toBeTruthy();
+    expect(bodyMatch?.[1]).toBeTruthy();
+    expect(scriptMatch?.[1]).toBeTruthy();
+
+    const prevHead = document.head.innerHTML;
+    const prevBody = document.body.innerHTML;
+    try {
+      document.head.innerHTML = headMatch![1];
+      document.body.innerHTML = bodyMatch![1].replace(/<script>[\s\S]*?<\/script>/i, '');
+
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url === '/api/vendor/auth/me') {
+          return new Response(JSON.stringify({ authenticated: false, user: null }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+        if (url === '/api/vendor/auth/login') {
+          return new Response(
+            JSON.stringify({
+              authenticated: true,
+              user: { id: 'vusr_owner', username: 'owner', fullName: 'مالك النظام' },
+              token: 'tok_test'
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url === '/api/vendor/overview') {
+          return new Response(
+            JSON.stringify({
+              stats: {
+                totalSubscribers: 0,
+                activeSubscribers: 0,
+                trialSubscribers: 0,
+                expiringSoonSubscribers: 0,
+                suspendedSubscribers: 0,
+                expiredSubscribers: 0,
+                totalLicensesIssued: 0,
+                totalRevenue: 0
+              },
+              lanUrl: 'http://192.168.1.10:3099',
+              tunnelUrl: ''
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      });
+
+      // Execute inline script in current window/DOM context — must not throw ReferenceError
+      new Function(scriptMatch![1])();
+
+      const userInput = document.getElementById('login-user') as HTMLInputElement;
+      const passInput = document.getElementById('login-pass') as HTMLInputElement;
+      const loginForm = document.getElementById('login-form') as HTMLFormElement;
+      userInput.value = 'owner';
+      passInput.value = 'REMOVED_COMPROMISED_SECRET';
+      fireEvent.submit(loginForm);
+
+      await waitFor(() => {
+        expect(document.getElementById('app-view')?.classList.contains('hidden')).toBe(false);
+        expect(document.getElementById('login-view')?.classList.contains('hidden')).toBe(true);
+      });
+
+      // Switching theme updates data-theme live on documentElement
+      const themeSelect = document.getElementById('vendor-theme-select') as HTMLSelectElement;
+      fireEvent.change(themeSelect, { target: { value: 'emerald-court' } });
+      expect(document.documentElement.dataset.theme).toBe('emerald-court');
+    } finally {
+      document.head.innerHTML = prevHead;
+      document.body.innerHTML = prevBody;
+    }
   });
 });
