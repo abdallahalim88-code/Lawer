@@ -30,14 +30,14 @@ function formatCurrency(amount: number): string {
   return `${new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(amount)} ج.م`;
 }
 
-function emptyAccountForm(): AccountEntryInput {
+function emptyAccountForm(defaultPaymentMethod = PAYMENT_METHODS[0]): AccountEntryInput {
   return {
     entryNumber: '',
     entryType: 'payment_received',
     title: '',
     amount: 0,
     entryDate: todayInputDate(),
-    paymentMethod: PAYMENT_METHODS[0],
+    paymentMethod: defaultPaymentMethod,
     clientId: '',
     caseId: '',
     notes: ''
@@ -120,7 +120,7 @@ export function AccountsPage({ onNavigate }: { onNavigate: (path: string) => voi
   const openCreateModal = () => {
     setEditingEntry(null);
     setForm({
-      ...emptyAccountForm(),
+      ...emptyAccountForm(terms.paymentMethods[0] ?? PAYMENT_METHODS[0]),
       entryNumber: `ACC-2026-${String(entries.length + 1).padStart(3, '0')}`
     });
     setErrors({});
@@ -214,7 +214,7 @@ export function AccountsPage({ onNavigate }: { onNavigate: (path: string) => voi
             <div className="stat-value" style={{ fontSize: '1.45rem' }}>{formatCurrency(summary.totalFeesAgreed)}</div>
             <div className="stat-label">إجمالي الأتعاب المتفق عليها</div>
           </div>
-          <div className="stat-icon" style={{ background: 'var(--color-navy-50)', color: 'var(--color-navy-800)' }}>
+          <div className="stat-icon" style={{ background: 'var(--color-navy-50)', color: 'var(--color-navy-700)' }}>
             <Calculator size={22} />
           </div>
         </div>

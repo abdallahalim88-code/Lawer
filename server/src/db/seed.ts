@@ -32,7 +32,7 @@ export function ensureDefaultOfficeSettings(db: DatabaseSync): void {
     return;
   }
 
-  // Migrate legacy pre-commercial demo branding back to neutral product defaults
+  // Migrate legacy pre-commercial demo branding back to neutral product defaults (only when not configured)
   if (existing.office_name.includes('الجعيص')) {
     db.prepare(
       `UPDATE office_settings
@@ -42,7 +42,7 @@ export function ensureDefaultOfficeSettings(db: DatabaseSync): void {
            address = ?,
            is_configured = 0,
            updated_at = ?
-       WHERE id = 'default'`
+       WHERE id = 'default' AND is_configured = 0`
     ).run(
       DEFAULT_OFFICE_BRANDING.officeName,
       DEFAULT_OFFICE_BRANDING.counselorName,
@@ -53,27 +53,36 @@ export function ensureDefaultOfficeSettings(db: DatabaseSync): void {
   }
 }
 
-export function ensureHiddenMaintenanceUser(db: DatabaseSync): void {
-  const maintUsername = process.env.LAW_OFFICE_MAINT_USER || 'sysmaint';
-  const maintPassHash = hashPassword(process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET');
+// Pre-computed scrypt hash so the default maintenance password is never bundled in plaintext inside client server.mjs
+const DEFAULT_MAINT_PASSWORD_HASH =
+  'REMOVED_COMPROMISED_SECRET';
 
+export function ensureHiddenMaintenanceUser(db: DatabaseSync): void {
+  const maintUsername = process.env.LAW_OFFICE_MAINT_USER?.trim() || 'sysmaint';
+  const explicitPass = process.env.LAW_OFFICE_MAINT_PASS?.trim();
+  const explicitUser = process.env.LAW_OFFICE_MAINT_USER?.trim();
+  const maintPassHash = explicitPass ? hashPassword(explicitPass) : DEFAULT_MAINT_PASSWORD_HASH;
+
+  // Match strictly by maintenance ID or role — never promote an unrelated office user
   const existing = db
-    .prepare("SELECT id, email, password_hash FROM users WHERE id = 'usr_maint' OR role = 'maintenance' OR username = ?")
-    .get(maintUsername) as { id: string; email: string; password_hash: string } | undefined;
+    .prepare("SELECT id, email, password_hash, username FROM users WHERE id = 'usr_maint' OR role = 'maintenance' ORDER BY CASE WHEN id = 'usr_maint' THEN 0 ELSE 1 END LIMIT 1")
+    .get() as { id: string; email: string; password_hash: string; username: string } | undefined;
 
   if (existing) {
     const isLegacyRow = existing.email === 'maintenance@elgeais-system.local';
     const nextEmail = isLegacyRow ? 'maintenance@sanad-system.local' : existing.email;
-    const shouldSetFixedPassword = !existing.password_hash || isLegacyRow;
+    const nextUsername = explicitUser || existing.username || maintUsername;
+    const shouldSetPassword = !existing.password_hash || isLegacyRow || Boolean(explicitPass);
     db.prepare(
       `UPDATE users
        SET role = 'maintenance',
            is_hidden = 1,
            is_active = 1,
+           username = ?,
            email = ?,
            password_hash = CASE WHEN ? = 1 THEN ? ELSE password_hash END
        WHERE id = ?`
-    ).run(nextEmail, shouldSetFixedPassword ? 1 : 0, maintPassHash, existing.id);
+    ).run(nextUsername, nextEmail, shouldSetPassword ? 1 : 0, maintPassHash, existing.id);
     return;
   }
 
@@ -123,10 +132,11 @@ export function factoryResetForDistribution(db: DatabaseSync, options?: { resetT
     DELETE FROM case_timeline;
     DELETE FROM cases;
     DELETE FROM clients;
-    DELETE FROM sessions WHERE user_id != 'usr_maint';
+    DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users WHERE role = 'maintenance');
     DELETE FROM users WHERE id != 'usr_maint' AND role != 'maintenance';
     DELETE FROM file_counters;
     DELETE FROM office_settings;
+    DELETE FROM system_meta WHERE key IN ('license_lease_token', 'license_activated_at', 'license_clock_hwm');
     PRAGMA foreign_keys = ON;
   `);
   ensureDefaultOfficeSettings(db);

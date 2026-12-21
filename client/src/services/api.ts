@@ -94,12 +94,12 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const deviceId = typeof window !== 'undefined' ? getOrCreateDeviceId() : '';
   const response = await fetch(url, {
     credentials: 'same-origin',
+    ...options,
     headers: {
       'Content-Type': 'application/json',
       ...(deviceId ? { 'X-Sanad-Device-Id': deviceId } : {}),
       ...(options?.headers ?? {})
-    },
-    ...options
+    }
   });
 
   const payload = await response.json().catch(() => ({}));
@@ -294,9 +294,11 @@ export const api = {
   },
 
   async downloadBackup(): Promise<string> {
+    const deviceId = typeof window !== 'undefined' ? getOrCreateDeviceId() : '';
     const response = await fetch('/api/system/backup', {
       method: 'GET',
-      credentials: 'same-origin'
+      credentials: 'same-origin',
+      headers: deviceId ? { 'X-Sanad-Device-Id': deviceId } : undefined
     });
     if (!response.ok) {
       if (response.status === 401) {
@@ -338,15 +340,20 @@ export const api = {
       return request('/api/system/backups', { method: 'POST' });
     },
     async downloadSaved(filename: string): Promise<string> {
+      const deviceId = typeof window !== 'undefined' ? getOrCreateDeviceId() : '';
       const response = await fetch(`/api/system/backups/${encodeURIComponent(filename)}`, {
         method: 'GET',
-        credentials: 'same-origin'
+        credentials: 'same-origin',
+        headers: deviceId ? { 'X-Sanad-Device-Id': deviceId } : undefined
       });
       if (!response.ok) {
         if (response.status === 401) {
           unauthorizedHandler?.();
         }
         const payload = await response.json().catch(() => ({}));
+        if (response.status === 402 || payload.code === 'LICENSE_REQUIRED') {
+          licenseRequiredHandler?.(payload.license as LicenseStatus | undefined);
+        }
         throw new ApiError(payload.error || 'تعذر تحميل ملف النسخة الاحتياطية', response.status);
       }
       const blob = await response.blob();

@@ -8,7 +8,8 @@ import { BackupManager } from './repositories/backupManager.ts';
 import { SettingsRepository } from './repositories/settingsRepo.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, '../..');
+const rootDir =
+  path.basename(__dirname) === 'app' ? path.resolve(__dirname, '..') : path.resolve(__dirname, '../..');
 const dbPath = process.env.LAW_OFFICE_DB_PATH?.trim() || path.join(rootDir, 'data', 'law_office_demo.sqlite');
 const staticDir =
   process.env.SANAD_STATIC_DIR?.trim() ||
@@ -55,14 +56,19 @@ const tunnelUrlFile =
   process.env.SANAD_TUNNEL_URL_FILE?.trim() || path.join(path.dirname(dbPath), '.tunnel-url');
 const settingsRepo = new SettingsRepository(db);
 
-// Best-effort online subscription check on startup + every 15 minutes
+// Best-effort online subscription check on startup + every 10 minutes
 void settingsRepo.syncOnlineLicenseLease().catch(() => undefined);
 const licenseSyncTimer = setInterval(() => {
   void settingsRepo.syncOnlineLicenseLease().catch(() => undefined);
-}, 15 * 60 * 1000);
+}, 10 * 60 * 1000);
 licenseSyncTimer.unref();
 
 const server = createAppServer(db, { staticDir, backupDir, port, tunnelUrlFile });
+
+server.on('error', (err) => {
+  console.error('Server listen error:', err);
+  process.exit(1);
+});
 
 server.listen(port, host, () => {
   console.log(`Law Office server & UI running at http://127.0.0.1:${port} (listening on ${host}:${port}, mode=${dbMode})`);
@@ -73,7 +79,22 @@ server.listen(port, host, () => {
 function shutdownGracefully(): void {
   clearInterval(autoBackupTimer);
   clearInterval(licenseSyncTimer);
+  const forceExit = setTimeout(() => {
+    try {
+      db.close();
+    } catch {
+      // ignore close error
+    }
+    process.exit(0);
+  }, 5000);
+  forceExit.unref();
+  try {
+    (server as { closeAllConnections?: () => void }).closeAllConnections?.();
+  } catch {
+    // ignore
+  }
   server.close(() => {
+    clearTimeout(forceExit);
     try {
       db.close();
     } catch {

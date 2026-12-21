@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import type { LicenseStatus } from '../../../shared/types.ts';
 
 // Ed25519 public key ONLY — private signing key lives exclusively in scripts/keygen.ts
@@ -29,6 +30,19 @@ function readHardwareUuid(): string {
           const val = fs.readFileSync(p, 'utf8').trim();
           if (val) return val;
         }
+      }
+      // In minimal containers (Docker node:24-slim) without /etc/machine-id, persist a stable UUID beside the SQLite DB
+      const dbEnv = process.env.LAW_OFFICE_DB_PATH?.trim();
+      if (dbEnv && dbEnv !== ':memory:') {
+        const idFile = path.join(path.dirname(path.resolve(dbEnv)), '.machine-id');
+        if (fs.existsSync(idFile)) {
+          const saved = fs.readFileSync(idFile, 'utf8').trim();
+          if (saved) return saved;
+        }
+        const generated = crypto.randomUUID();
+        fs.mkdirSync(path.dirname(idFile), { recursive: true });
+        fs.writeFileSync(idFile, generated, 'utf8');
+        return generated;
       }
     } else if (process.platform === 'darwin') {
       const out = execFileSync('ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], {
@@ -289,6 +303,16 @@ export function verifyLicenseKey(
   const todayStr = refDate.toISOString().slice(0, 10);
   const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
   const expiryMs = Date.parse(`${payload.e}T00:00:00Z`);
+  if (Number.isNaN(expiryMs) || new Date(expiryMs).toISOString().slice(0, 10) !== payload.e) {
+    return {
+      valid: false,
+      reason: 'invalid',
+      machineId,
+      expiresAt: null,
+      plan: null,
+      daysRemaining: null
+    };
+  }
   const daysRemaining = Math.round((expiryMs - todayMs) / 86400000);
 
   if (daysRemaining < 0) {

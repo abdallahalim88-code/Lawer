@@ -17,11 +17,11 @@ import { ConfirmDialog, Modal } from '../components/Modal';
 import { EmptyState, FormField, PageHeader } from '../components/UiPrimitives';
 import { formatDateAr, todayInputDate } from '../utils/format';
 
-function emptyPoaForm(defaultClientId = ''): PoaInput {
+function emptyPoaForm(defaultClientId = '', defaultPoaType = POA_TYPES[0]): PoaInput {
   return {
     paperFileNumber: '',
     poaNumber: '',
-    poaType: POA_TYPES[0],
+    poaType: defaultPoaType,
     clientId: defaultClientId,
     clientName: '',
     attorneyName: 'المستشار القانوني للمكتب',
@@ -71,8 +71,8 @@ export function PoaPage({
   const { terms } = useLookupTerms();
 
   useEffect(() => {
-    setSearch(initialSearch);
-  }, [initialSearch]);
+    setSearch(canSearch ? initialSearch : '');
+  }, [initialSearch, canSearch]);
 
   const loadRefs = useCallback(async () => {
     try {
@@ -120,7 +120,7 @@ export function PoaPage({
       // fallback
     }
     setForm({
-      ...emptyPoaForm(defaultClient?.id ?? ''),
+      ...emptyPoaForm(defaultClient?.id ?? '', terms.poaTypes[0] ?? POA_TYPES[0]),
       paperFileNumber: suggestedPaperNumber,
       clientName: defaultClient?.name ?? '',
       poaNumber: `${1500 + poas.length + 1}/أ لسنة 2026`

@@ -256,8 +256,9 @@ export function inspectSerialKey(rawKey: string): SerialInspectionResult {
 }
 
 export function activateLocalClientDatabase(
-  projectRoot: string,
-  serialKey: string
+  projectRoot: string | null,
+  serialKey: string,
+  baseDir?: string | null
 ): { activatedPath: string; plan: string | null; expiresAt: string | null } {
   const status = verifyLicenseKey(serialKey);
   if (!status.valid) {
@@ -270,20 +271,60 @@ export function activateLocalClientDatabase(
     );
   }
 
-  const candidates = [
-    path.join(projectRoot, 'release', 'SanadSystem-Client', 'data', 'sanad.sqlite'),
-    path.join(projectRoot, 'data', 'law-office.sqlite')
-  ];
+  const candidates: string[] = [];
+  if (projectRoot) {
+    candidates.push(path.join(projectRoot, 'release', 'SanadSystem-Client', 'data', 'sanad.sqlite'));
+    candidates.push(path.join(projectRoot, 'data', 'law-office.sqlite'));
+  }
+  if (baseDir) {
+    candidates.push(path.resolve(baseDir, '..', 'SanadSystem-Client', 'data', 'sanad.sqlite'));
+    candidates.push(path.resolve(baseDir, 'SanadSystem-Client', 'data', 'sanad.sqlite'));
+  }
   const existingPath = candidates.find((p) => fs.existsSync(p));
   if (!existingPath) {
     throw new Error('لم يتم العثور على قاعدة بيانات عميل محلية لتفعيلها مباشرة');
   }
 
+  const cleanedKey = serialKey.replace(/\s+/g, '');
+  const nowIso = new Date().toISOString();
+  const today = nowIso.slice(0, 10);
   const clientDb = new DatabaseSync(existingPath);
   try {
-    clientDb
+    clientDb.exec('PRAGMA busy_timeout = 3000;');
+    clientDb.exec(
+      `CREATE TABLE IF NOT EXISTS system_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );`
+    );
+
+    const updateRes = clientDb
       .prepare("UPDATE office_settings SET license_key = ?, updated_at = ? WHERE id = 'default'")
-      .run(serialKey.replace(/\s+/g, ''), new Date().toISOString().slice(0, 10));
+      .run(cleanedKey, today);
+    if ((updateRes.changes ?? 0) === 0) {
+      clientDb
+        .prepare("INSERT OR REPLACE INTO office_settings (id, license_key, updated_at) VALUES ('default', ?, ?)")
+        .run(cleanedKey, today);
+    }
+
+    clientDb.prepare("DELETE FROM system_meta WHERE key = 'license_lease_token'").run();
+    clientDb
+      .prepare(
+        "INSERT INTO system_meta (key, value) VALUES ('license_activated_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+      )
+      .run(nowIso);
+
+    const existingHwmRow = clientDb
+      .prepare("SELECT value FROM system_meta WHERE key = 'license_clock_hwm'")
+      .get() as { value?: string } | undefined;
+    const existingHwmMs = existingHwmRow?.value ? Date.parse(existingHwmRow.value) : Number.NaN;
+    const nextHwmIso =
+      !Number.isNaN(existingHwmMs) && existingHwmMs > Date.parse(nowIso) ? existingHwmRow!.value! : nowIso;
+    clientDb
+      .prepare(
+        "INSERT INTO system_meta (key, value) VALUES ('license_clock_hwm', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+      )
+      .run(nextHwmIso);
   } finally {
     clientDb.close();
   }

@@ -18,12 +18,12 @@ import { ConfirmDialog, Modal } from '../components/Modal';
 import { EmptyState, FormField, PageHeader } from '../components/UiPrimitives';
 import { formatDateAr, todayInputDate } from '../utils/format';
 
-function emptyWorkForm(defaultAssignee = ''): AdminWorkInput {
+function emptyWorkForm(defaultAssignee = '', defaultWorkType = ADMIN_WORK_TYPES[0]): AdminWorkInput {
   return {
     paperFileNumber: '',
     workNumber: '',
     title: '',
-    workType: ADMIN_WORK_TYPES[0],
+    workType: defaultWorkType,
     authority: '',
     assignedTo: defaultAssignee,
     clientId: '',
@@ -116,7 +116,7 @@ export function AdminWorksPage({ onNavigate }: { onNavigate: (path: string) => v
       // fallback
     }
     setForm({
-      ...emptyWorkForm(users[0]?.fullName ?? ''),
+      ...emptyWorkForm(users[0]?.fullName ?? '', terms.adminWorkTypes[0] ?? ADMIN_WORK_TYPES[0]),
       paperFileNumber: suggestedPaperNumber,
       workNumber: `ADM-2026-${String(works.length + 1).padStart(3, '0')}`
     });

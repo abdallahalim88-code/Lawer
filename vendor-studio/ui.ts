@@ -393,6 +393,14 @@ export function renderVendorStudioHtml(): string {
       padding: 14px;
       margin-top: 14px;
     }
+    .serial-box .b-plan {
+      background: rgba(212, 168, 79, 0.22);
+      color: #f4d284;
+    }
+    .serial-box .serial-ok-heading { color: #6ee7b7; }
+    .serial-box .serial-err-text { color: #fca5a5; }
+    .serial-box .b-active { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; }
+    .serial-box .b-expired, .serial-box .b-suspended { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
     .serial-box code {
       display: block;
       direction: ltr;
@@ -437,7 +445,7 @@ export function renderVendorStudioHtml(): string {
     }
     .theme-card.active { border-color: var(--gold); background: var(--gold-dim); }
     .dots { display: inline-flex; }
-    .dot { width: 15px; height: 15px; border-radius: 50%; border: 2px solid #08101c; margin-inline-start: -4px; }
+    .dot { width: 15px; height: 15px; border-radius: 50%; border: 2px solid var(--bg); margin-inline-start: -4px; }
     .dot:first-child { margin-inline-start: 0; }
     .log-box {
       background: #050b14;
@@ -695,7 +703,7 @@ export function renderVendorStudioHtml(): string {
 
       <div id="kg-result" class="serial-box hidden">
         <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;">
-          <strong style="color:var(--success);">✅ تم توليد السيريال وتحديث سجل المشترك بنجاح</strong>
+          <strong class="serial-ok-heading">✅ تم توليد السيريال وتحديث سجل المشترك بنجاح</strong>
           <span class="badge b-plan" id="kg-res-meta">PRO</span>
         </div>
         <code id="kg-res-key"></code>
@@ -799,6 +807,14 @@ export function renderVendorStudioHtml(): string {
         <div class="field">
           <label for="c-counselor">اسم المستشار الافتراضي</label>
           <input id="c-counselor" type="text" />
+        </div>
+        <div class="field">
+          <label for="c-officeSubtitle">الوصف الفرعي للمكتب الافتراضي</label>
+          <input id="c-officeSubtitle" type="text" />
+        </div>
+        <div class="field">
+          <label for="c-officeAddress">عنوان المكتب الافتراضي</label>
+          <input id="c-officeAddress" type="text" />
         </div>
         <div class="field full">
           <label>الثيم الافتراضي للنظام الجديد</label>
@@ -980,7 +996,8 @@ export function renderVendorStudioHtml(): string {
       selectedDuration: '365',
       lastGenerated: null,
       coreThemeId: 'classic-navy',
-      buildPollTimer: null
+      buildPollTimer: null,
+      refreshReqId: 0
     };
 
     function toast(msg) {
@@ -1077,6 +1094,7 @@ export function renderVendorStudioHtml(): string {
     }
 
     async function refreshAll() {
+      const reqId = ++state.refreshReqId;
       try {
         const [ov, subs] = await Promise.all([
           api('/api/vendor/overview'),
@@ -1085,8 +1103,10 @@ export function renderVendorStudioHtml(): string {
             status: $('sub-status-filter').value
           }).toString())
         ]);
+        if (reqId !== state.refreshReqId) return;
         state.overview = ov;
         state.subscribers = subs;
+        $('btn-build-client').disabled = ov.canEditCore === false;
         $('st-total').textContent = ov.stats.totalSubscribers;
         $('st-active').textContent = ov.stats.activeSubscribers;
         $('st-trial').textContent = ov.stats.trialSubscribers;
@@ -1140,12 +1160,12 @@ export function renderVendorStudioHtml(): string {
           '<td><span class="badge b-' + escapeHtml(s.status) + '">' + (statusLabels[s.status] || s.status) + '</span></td>' +
           '<td>' + Number(s.pricePaid || 0).toLocaleString('ar-EG') + ' ' + escapeHtml(s.currency || 'ج.م') + '</td>' +
           '<td><div class="row-actions">' +
-            '<button class="btn btn-gold btn-sm" data-act="renew-365" data-id="' + s.id + '">تجديد سنة</button>' +
-            '<button class="btn btn-secondary btn-sm" data-act="renew-30" data-id="' + s.id + '">+30 يوم</button>' +
-            '<button class="btn btn-secondary btn-sm" data-act="copy-wa" data-id="' + s.id + '">واتساب</button>' +
-            '<button class="btn ' + toggleCls + ' btn-sm" data-act="toggle" data-id="' + s.id + '">' + toggleLabel + '</button>' +
-            '<button class="btn btn-secondary btn-sm" data-act="edit" data-id="' + s.id + '">تعديل</button>' +
-            '<button class="btn btn-danger btn-sm" data-act="del" data-id="' + s.id + '">حذف</button>' +
+            '<button class="btn btn-gold btn-sm" data-act="renew-365" data-id="' + escapeHtml(s.id) + '">تجديد سنة</button>' +
+            '<button class="btn btn-secondary btn-sm" data-act="renew-30" data-id="' + escapeHtml(s.id) + '">+30 يوم</button>' +
+            '<button class="btn btn-secondary btn-sm" data-act="copy-wa" data-id="' + escapeHtml(s.id) + '">واتساب</button>' +
+            '<button class="btn ' + toggleCls + ' btn-sm" data-act="toggle" data-id="' + escapeHtml(s.id) + '">' + toggleLabel + '</button>' +
+            '<button class="btn btn-secondary btn-sm" data-act="edit" data-id="' + escapeHtml(s.id) + '">تعديل</button>' +
+            '<button class="btn btn-danger btn-sm" data-act="del" data-id="' + escapeHtml(s.id) + '">حذف</button>' +
           '</div></td></tr>';
       }).join('');
     }
@@ -1171,6 +1191,8 @@ export function renderVendorStudioHtml(): string {
         $('c-devPhone').value = d.developerPhone || '';
         $('c-officeName').value = d.defaultOfficeName || '';
         $('c-counselor').value = d.defaultCounselorName || '';
+        $('c-officeSubtitle').value = d.defaultOfficeSubtitle || '';
+        $('c-officeAddress').value = d.defaultOfficeAddress || '';
         state.coreThemeId = d.defaultThemeId || 'classic-navy';
         renderCoreThemes();
         $('t-cases').value = d.trialLimits?.cases ?? 10;
@@ -1254,7 +1276,10 @@ export function renderVendorStudioHtml(): string {
       ['keygen', 'subscribers', 'verify', 'core', 'security'].forEach((t) => {
         $('tab-' + t).classList.toggle('hidden', t !== tab);
       });
-      if (tab === 'core') loadCoreDefaults();
+      if (tab === 'core') {
+        loadCoreDefaults();
+        pollBuildStatus();
+      }
       if (tab === 'subscribers') refreshAll();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -1382,7 +1407,11 @@ export function renderVendorStudioHtml(): string {
       }
     });
 
-    $('sub-search').addEventListener('input', refreshAll);
+    let subSearchTimer = null;
+    $('sub-search').addEventListener('input', () => {
+      clearTimeout(subSearchTimer);
+      subSearchTimer = setTimeout(refreshAll, 220);
+    });
     $('sub-status-filter').addEventListener('change', refreshAll);
 
     $('sub-tbody').addEventListener('click', async (e) => {
@@ -1405,7 +1434,7 @@ export function renderVendorStudioHtml(): string {
           copyText(buildWhatsAppText(sub), 'تم نسخ رسالة واتساب للمشترك');
         } else if (act === 'toggle') {
           const nextStatus = sub.status === 'suspended' ? (sub.plan === 'TRIAL' ? 'trial' : 'active') : 'suspended';
-          await api('/api/vendor/subscribers/' + id + '/status', { method: 'POST', body: JSON.stringify({ status: nextStatus }) });
+          await api('/api/vendor/subscribers/' + encodeURIComponent(id) + '/status', { method: 'POST', body: JSON.stringify({ status: nextStatus }) });
           toast(nextStatus === 'suspended' ? 'تم إيقاف المشترك' : 'تم تفعيل المشترك');
           refreshAll();
         } else if (act === 'edit') {
@@ -1427,7 +1456,7 @@ export function renderVendorStudioHtml(): string {
           $('edit-modal').classList.remove('hidden');
         } else if (act === 'del') {
           if (!confirm('حذف المشترك "' + sub.officeName + '"؟')) return;
-          await api('/api/vendor/subscribers/' + id, { method: 'DELETE' });
+          await api('/api/vendor/subscribers/' + encodeURIComponent(id), { method: 'DELETE' });
           toast('تم حذف المشترك');
           refreshAll();
         }
@@ -1442,7 +1471,7 @@ export function renderVendorStudioHtml(): string {
     $('edit-sub-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        await api('/api/vendor/subscribers/' + $('ed-id').value, {
+        await api('/api/vendor/subscribers/' + encodeURIComponent($('ed-id').value), {
           method: 'PUT',
           body: JSON.stringify({
             officeName: $('ed-office').value.trim(),
@@ -1491,9 +1520,9 @@ export function renderVendorStudioHtml(): string {
           '<div><strong>الكمبيوتر / الموبايل:</strong> ' + escapeHtml((res.maxDesktopDevices == null ? '∞' : String(res.maxDesktopDevices)) + ' PC / ' + (res.maxMobileDevices == null ? '∞' : (res.maxMobileDevices === 0 ? 'ممنوع' : String(res.maxMobileDevices))) + ' موبايل') + '</div>' +
           '<div><strong>حد العمل بدون نت:</strong> ' + escapeHtml(res.maxOfflineDays == null ? 'غير مقيد' : (res.maxOfflineDays === 0 ? 'اتصال دائم' : (res.maxOfflineDays + ' يوم'))) + '</div>' +
           '<div><strong>رابط التحقق الأونلاين:</strong> <span dir="ltr">' + escapeHtml(res.onlineCheckUrl || '—') + '</span></div>' +
-          '</div>' + (res.error ? '<p style="color:var(--danger);margin:8px 0 0;">' + escapeHtml(res.error) + '</p>' : '');
+          '</div>' + (res.error ? '<p class="serial-err-text" style="margin:8px 0 0;">' + escapeHtml(res.error) + '</p>' : '');
       } catch (err) {
-        box.innerHTML = '<span style="color:var(--danger);">' + escapeHtml(err.message) + '</span>';
+        box.innerHTML = '<span class="serial-err-text">' + escapeHtml(err.message) + '</span>';
       }
     });
 
@@ -1536,8 +1565,8 @@ export function renderVendorStudioHtml(): string {
             defaultThemeId: state.coreThemeId,
             defaultOfficeName: $('c-officeName').value.trim(),
             defaultCounselorName: $('c-counselor').value.trim(),
-            defaultOfficeSubtitle: 'للمحاماة والتحكيم والاستشارات القانونية',
-            defaultOfficeAddress: 'جمهورية مصر العربية',
+            defaultOfficeSubtitle: $('c-officeSubtitle').value.trim(),
+            defaultOfficeAddress: $('c-officeAddress').value.trim(),
             trialLimits: {
               cases: Number($('t-cases').value || 10),
               clients: Number($('t-clients').value || 10),

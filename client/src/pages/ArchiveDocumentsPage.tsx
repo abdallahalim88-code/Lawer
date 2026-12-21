@@ -26,18 +26,23 @@ interface DocFormState extends DocumentInput {
   demoSummary: string;
 }
 
-function emptyDocForm(defaultCaseId = '', defaultClientId = ''): DocFormState {
+function emptyDocForm(
+  defaultCaseId = '',
+  defaultClientId = '',
+  defaultDocCategory = DOC_CATEGORIES[0],
+  defaultUploadedBy = ''
+): DocFormState {
   return {
     title: '',
     fileName: '',
     fileType: 'PDF',
-    docCategory: DOC_CATEGORIES[0],
+    docCategory: defaultDocCategory,
     caseId: defaultCaseId,
     clientId: defaultClientId,
     folderId: '',
     drawerId: '',
     addedAt: todayInputDate(),
-    uploadedBy: 'أ. سلمى بنت ناصر الحربي',
+    uploadedBy: defaultUploadedBy,
     fileSizeBytes: 0,
     demoSummary: ''
   };
@@ -79,7 +84,7 @@ export function ArchiveDocumentsPage({
   const [deleting, setDeleting] = useState(false);
 
   const { showToast } = useToast();
-  const { can } = useCurrentUser();
+  const { user, can } = useCurrentUser();
   const canAdd = can('canAdd');
   const canEdit = can('canEdit');
   const canDelete = can('canDelete');
@@ -88,8 +93,8 @@ export function ArchiveDocumentsPage({
   const { terms } = useLookupTerms();
 
   useEffect(() => {
-    setSearch(initialSearch);
-  }, [initialSearch]);
+    setSearch(canSearch ? initialSearch : '');
+  }, [initialSearch, canSearch]);
 
   useEffect(() => {
     setCaseFilter(initialCaseId);
@@ -171,7 +176,14 @@ export function ArchiveDocumentsPage({
 
   const openCreateModal = () => {
     setEditingDoc(null);
-    setForm(emptyDocForm(caseFilter !== 'all' ? caseFilter : '', clientFilter !== 'all' ? clientFilter : ''));
+    setForm(
+      emptyDocForm(
+        caseFilter !== 'all' ? caseFilter : '',
+        clientFilter !== 'all' ? clientFilter : '',
+        terms.docCategories[0] ?? DOC_CATEGORIES[0],
+        user?.fullName ?? ''
+      )
+    );
     setErrors({});
     setFormOpen(true);
   };

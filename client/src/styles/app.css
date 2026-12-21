@@ -610,7 +610,8 @@
 }
 
 /* Tables */
-.table-responsive {
+.table-responsive,
+.table-wrap {
   width: 100%;
   overflow-x: auto;
 }
@@ -1580,13 +1581,13 @@
   padding: 12px 14px;
 }
 
-.stats-grid {
+.stats-grid-compact {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   gap: 12px;
 }
 
-.stat-card {
+.stat-card-compact {
   background: var(--color-surface-subtle);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -1596,9 +1597,10 @@
   gap: 6px;
 }
 
-.stat-label {
+.stat-card-compact .stat-label {
   font-size: 0.78rem;
   color: var(--color-ink-secondary);
+  margin-top: 0;
 }
 
 .branding-logo-row {
@@ -1861,11 +1863,31 @@
 }
 
 @media print {
-  body * {
-    visibility: hidden !important;
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    --color-ink-primary: #111827;
+    --color-ink-secondary: #374151;
+    --color-ink-muted: #6b7280;
+    --color-navy-900: #11243d;
+    --color-navy-800: #193456;
+    --color-navy-700: #244771;
+    --color-navy-100: #e8eef5;
+    --color-navy-50: #f3f6fa;
+    --color-surface: #ffffff;
+    --color-surface-subtle: #f8fafc;
+    --color-border: #cbd5e1;
   }
+  .sidebar,
+  .topbar,
+  .app-footer,
+  .mobile-bottom-nav,
   .no-print {
     display: none !important;
+  }
+  body * {
+    visibility: hidden !important;
   }
   .modal-backdrop,
   .modal-panel,
@@ -2251,9 +2273,38 @@
 }
 
 :root[data-theme="obsidian-dark"] .print-case-sheet,
-:root[data-theme="obsidian-dark"] .print-roll-sheet {
+:root[data-theme="obsidian-dark"] .print-roll-sheet,
+:root[data-theme="obsidian-dark"] .report-sheet-paper {
   background: #ffffff;
   color: #111827;
+  --color-ink-primary: #111827;
+  --color-ink-secondary: #374151;
+  --color-ink-muted: #6b7280;
+  --color-navy-900: #11243d;
+  --color-navy-800: #193456;
+  --color-navy-700: #244771;
+  --color-navy-100: #e8eef5;
+  --color-navy-50: #f3f6fa;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f8fafc;
+  --color-border: #cbd5e1;
+}
+
+:root[data-theme="obsidian-dark"] .badge-navy,
+:root[data-theme="obsidian-dark"] .role-pill,
+:root[data-theme="obsidian-dark"] .report-mode-icon {
+  background: #162844;
+  border-color: #2b4570;
+  color: #93c5fd;
+}
+
+:root[data-theme="obsidian-dark"] .role-pill:hover {
+  background: #1e3559;
+}
+
+:root[data-theme="obsidian-dark"] .btn-danger:hover:not(:disabled) {
+  background-color: #4c1d24;
+  color: #fecaca;
 }
 
 :root[data-theme="obsidian-dark"] .sanad-brand-text,
@@ -2339,6 +2390,21 @@
 
 :root[data-theme="obsidian-dark"] .data-table th:last-child {
   background-color: #16233a;
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .topbar-end {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .license-expiry-text {
+    display: none;
+  }
 }
 
 /* Mobile App Bottom Navigation Bar (PWA) */

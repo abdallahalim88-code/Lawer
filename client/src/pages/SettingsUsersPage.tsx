@@ -59,14 +59,14 @@ export function SettingsUsersPage({
   currentUser,
   branding,
   onBrandingUpdated,
-  onSelectTheme,
+  onPreviewTheme,
   onUserUpdated,
   onNavigate: _onNavigate
 }: {
   currentUser: DemoUser;
   branding: OfficeBranding;
   onBrandingUpdated: (next: OfficeBranding) => void;
-  onSelectTheme?: (themeId: AppThemeId) => void;
+  onPreviewTheme?: (themeId: AppThemeId) => void;
   onUserUpdated: (user: DemoUser) => void;
   onNavigate: (path: string) => void;
 }) {
@@ -100,6 +100,10 @@ export function SettingsUsersPage({
   const isAdmin = currentUser.role === 'admin' || currentUser.role === 'maintenance';
 
   const loadUsers = useCallback(async () => {
+    if (!isAdmin) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const list = await api.users.list();
@@ -109,7 +113,7 @@ export function SettingsUsersPage({
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [isAdmin, showToast]);
 
   const loadSessions = useCallback(async () => {
     if (!isAdmin) return;
@@ -131,9 +135,13 @@ export function SettingsUsersPage({
     loadSessions();
   }, [loadUsers, loadSessions]);
 
-  const handleRevokeSession = async (sessionId: string) => {
+  const handleRevokeSession = async (session: ActiveSessionInfo) => {
+    if (session.isCurrent) {
+      const ok = window.confirm('أنت على وشك إنهاء جلسة هذا الجهاز الحالي وسيتم تسجيل خروجك فوراً. هل تريد المتابعة؟');
+      if (!ok) return;
+    }
     try {
-      await api.sessions.revoke(sessionId);
+      await api.sessions.revoke(session.id);
       showToast('تم إنهاء جلسة الجهاز بنجاح');
       loadSessions();
     } catch (err) {
@@ -302,7 +310,7 @@ export function SettingsUsersPage({
               <BrandingEditorSection
                 branding={branding}
                 onBrandingUpdated={onBrandingUpdated}
-                onPreviewTheme={onSelectTheme}
+                onPreviewTheme={onPreviewTheme}
               />
             </div>
           </section>
@@ -321,20 +329,20 @@ export function SettingsUsersPage({
             </div>
             <div className="card-body stack-md">
               {sessionUsage && sessionLimits && (
-                <div className="stats-grid">
-                  <div className="stat-card">
+                <div className="stats-grid-compact">
+                  <div className="stat-card-compact">
                     <span className="stat-label">المستخدمون النشطون</span>
                     <strong style={{ fontSize: '1.15rem' }}>
                       {sessionUsage.activeUsers} / {sessionLimits.maxUsers ?? '∞'}
                     </strong>
                   </div>
-                  <div className="stat-card">
+                  <div className="stat-card-compact">
                     <span className="stat-label">أجهزة الكمبيوتر المتصلة</span>
                     <strong style={{ fontSize: '1.15rem' }}>
                       {sessionUsage.activeDesktopSessions} / {sessionLimits.maxDesktopDevices ?? '∞'}
                     </strong>
                   </div>
-                  <div className="stat-card">
+                  <div className="stat-card-compact">
                     <span className="stat-label">أجهزة الموبايل المتصلة</span>
                     <strong style={{ fontSize: '1.15rem' }}>
                       {sessionUsage.activeMobileSessions} /{' '}
@@ -381,7 +389,7 @@ export function SettingsUsersPage({
                             <button
                               type="button"
                               className="btn btn-danger btn-sm"
-                              onClick={() => handleRevokeSession(s.id)}
+                              onClick={() => handleRevokeSession(s)}
                             >
                               <LogOut size={13} /> إنهاء الجلسة
                             </button>
@@ -494,6 +502,7 @@ export function SettingsUsersPage({
       </div>
 
       {/* Users Table */}
+      {isAdmin && (
       <section className="card">
         <div className="card-header">
           <h3 className="card-title">
@@ -586,6 +595,7 @@ export function SettingsUsersPage({
           </div>
         )}
       </section>
+      )}
 
       <Modal
         open={formOpen}

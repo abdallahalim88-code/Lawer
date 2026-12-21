@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { DashboardSummary, TaskItem } from '@shared/types';
 import { api } from '../services/api';
+import { useCurrentUser } from '../contexts/CurrentUserContext';
 import { useToast } from '../components/ToastProvider';
 import { CaseStatusBadge, EmptyState, PageHeader, TaskPriorityBadge } from '../components/UiPrimitives';
 import { formatDateAr, formatDateTimeAr } from '../utils/format';
@@ -22,6 +23,9 @@ export function OverviewDashboardPage({ onNavigate }: { onNavigate: (path: strin
   const [data, setData] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const { showToast } = useToast();
+  const { can } = useCurrentUser();
+  const canAdd = can('canAdd');
+  const canEdit = can('canEdit');
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -89,15 +93,19 @@ export function OverviewDashboardPage({ onNavigate }: { onNavigate: (path: strin
             <button type="button" className="btn btn-secondary" onClick={() => onNavigate('/')}>
               <ArrowRight size={16} /> الشاشة الرئيسية
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => onNavigate('/clients')}>
-              <Plus size={16} /> عميل جديد
-            </button>
-            <button type="button" className="btn btn-primary" onClick={() => onNavigate('/cases')}>
-              <Plus size={16} /> قضية جديدة
-            </button>
-            <button type="button" className="btn btn-accent" onClick={() => onNavigate('/archive')}>
-              <Plus size={16} /> إضافة مستند للأرشيف
-            </button>
+            {canAdd && (
+              <>
+                <button type="button" className="btn btn-secondary" onClick={() => onNavigate('/clients')}>
+                  <Plus size={16} /> عميل جديد
+                </button>
+                <button type="button" className="btn btn-primary" onClick={() => onNavigate('/cases')}>
+                  <Plus size={16} /> قضية جديدة
+                </button>
+                <button type="button" className="btn btn-accent" onClick={() => onNavigate('/archive')}>
+                  <Plus size={16} /> إضافة مستند للأرشيف
+                </button>
+              </>
+            )}
           </>
         }
       />
@@ -128,7 +136,7 @@ export function OverviewDashboardPage({ onNavigate }: { onNavigate: (path: strin
             <div className="stat-value">{stats.upcomingHearingsCount}</div>
             <div className="stat-label">الجلسات القادمة</div>
           </div>
-          <div className="stat-icon" style={{ background: 'var(--color-navy-50)', color: 'var(--color-navy-800)' }}>
+          <div className="stat-icon" style={{ background: 'var(--color-navy-50)', color: 'var(--color-navy-700)' }}>
             <CalendarClock size={22} />
           </div>
         </div>
@@ -230,7 +238,7 @@ export function OverviewDashboardPage({ onNavigate }: { onNavigate: (path: strin
             ) : (
               <div className="list-stack">
                 {data.overdueTasks.map((t) => (
-                  <div key={t.id} className="list-row" style={{ borderColor: 'var(--color-danger-border)', background: '#fffafa' }}>
+                  <div key={t.id} className="list-row" style={{ borderColor: 'var(--color-danger-border)', background: 'var(--color-danger-bg)' }}>
                     <div style={{ flex: 1, minWidth: 180 }}>
                       <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{t.title}</div>
                       <div style={{ fontSize: '0.8rem', color: 'var(--color-ink-secondary)', marginTop: 3 }}>
@@ -239,13 +247,15 @@ export function OverviewDashboardPage({ onNavigate }: { onNavigate: (path: strin
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <TaskPriorityBadge priority={t.priority} />
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleCompleteTask(t)}
-                      >
-                        <CheckCircle2 size={14} /> إنجاز
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleCompleteTask(t)}
+                        >
+                          <CheckCircle2 size={14} /> إنجاز
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}

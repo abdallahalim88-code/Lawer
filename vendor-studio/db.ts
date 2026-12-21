@@ -581,6 +581,14 @@ export class VendorRepository {
     if (input.subscriberId) {
       subscriber = this.getSubscriber(input.subscriberId);
     }
+    if (!subscriber) {
+      const existingByMachine = this.db
+        .prepare('SELECT * FROM subscribers WHERE upper(machine_id) = ? ORDER BY updated_at DESC LIMIT 1')
+        .get(machineId) as Record<string, unknown> | undefined;
+      if (existingByMachine) {
+        subscriber = mapSubscriber(existingByMachine);
+      }
+    }
 
     const resolvedSubId = subscriber?.id || `sub_${crypto.randomUUID().slice(0, 12)}`;
     const maxUsers =
@@ -745,7 +753,7 @@ export class VendorRepository {
       graceDays === null || graceDays === undefined
         ? now.getTime() + 30 * 86400000
         : graceDays === 0
-          ? now.getTime() + 15 * 60 * 1000
+          ? now.getTime() + 20 * 60 * 1000
           : now.getTime() + graceDays * 86400000;
 
     const leaseToken = signLeaseToken({

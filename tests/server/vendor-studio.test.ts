@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { verifyLeaseToken, verifyLicenseKey } from '../../server/src/db/license.ts';
+import { createDatabase } from '../../server/src/db/connection.ts';
+import { getMachineId, verifyLeaseToken, verifyLicenseKey } from '../../server/src/db/license.ts';
 import { createVendorDatabase } from '../../vendor-studio/db.ts';
 import { createVendorRouter } from '../../vendor-studio/server.ts';
-import { readSystemCoreDefaults } from '../../vendor-studio/systemCore.ts';
+import { activateLocalClientDatabase, readSystemCoreDefaults } from '../../vendor-studio/systemCore.ts';
 
 describe('Sanad Vendor Studio (Private Owner Dashboard)', () => {
   it('enforces owner authentication, issues & verifies serial keys, and manages subscribers CRM', () => {
@@ -262,6 +263,76 @@ describe('Sanad Vendor Studio (Private Owner Dashboard)', () => {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
       } catch {
         // ignore transient Windows temp dir lock
+      }
+    }
+  });
+
+  it('reuses existing subscriber by machineId without duplicating and clears stale lease on local activation', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sanad-vendor-dedup-'));
+    const db = createVendorDatabase(':memory:');
+    try {
+      const dispatch = createVendorRouter(db, { projectRoot: tmpRoot });
+      const loginRes = dispatch('POST', '/api/vendor/auth/login', {
+        username: process.env.SANAD_VENDOR_USER || 'owner',
+        password: process.env.SANAD_VENDOR_PASS || 'REMOVED_COMPROMISED_SECRET'
+      });
+      const opts = { sessionToken: (loginRes.data as { token: string }).token };
+      const localMid = getMachineId();
+
+      const first = dispatch(
+        'POST',
+        '/api/vendor/licenses/generate',
+        { officeName: 'مكتب تجربة 1', machineId: localMid, plan: 'TRIAL', days: 7, pricePaid: 0 },
+        opts
+      );
+      assert.equal(first.statusCode, 201);
+
+      const second = dispatch(
+        'POST',
+        '/api/vendor/licenses/generate',
+        { officeName: 'مكتب تجربة 1', machineId: localMid.toLowerCase(), plan: 'PRO', days: 365, pricePaid: 2500 },
+        opts
+      );
+      assert.equal(second.statusCode, 201);
+
+      const subs = dispatch('GET', '/api/vendor/subscribers', {}, opts).data as Array<{
+        id: string;
+        plan: string;
+        pricePaid: number;
+      }>;
+      assert.equal(subs.length, 1);
+      assert.equal(subs[0].plan, 'PRO');
+      assert.equal(subs[0].pricePaid, 2500);
+
+      // Prepare fake local client DB with a stale lease token and verify activation cleans it
+      const clientDbPath = path.join(tmpRoot, 'release', 'SanadSystem-Client', 'data', 'sanad.sqlite');
+      fs.mkdirSync(path.dirname(clientDbPath), { recursive: true });
+      const clientDb = createDatabase(clientDbPath, { mode: 'clean' });
+      clientDb
+        .prepare("INSERT INTO system_meta (key, value) VALUES ('license_lease_token', 'STALE_LEASE') ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run();
+      clientDb.close();
+
+      const serialKey = (second.data as { license: { serialKey: string } }).license.serialKey;
+      const actRes = activateLocalClientDatabase(tmpRoot, serialKey);
+      assert.equal(actRes.plan, 'PRO');
+
+      const verifyDb = createDatabase(clientDbPath, { mode: 'clean' });
+      const leaseRow = verifyDb
+        .prepare("SELECT value FROM system_meta WHERE key = 'license_lease_token'")
+        .get() as { value?: string } | undefined;
+      const actRow = verifyDb
+        .prepare("SELECT value FROM system_meta WHERE key = 'license_activated_at'")
+        .get() as { value?: string } | undefined;
+      assert.equal(leaseRow, undefined);
+      assert.ok(actRow?.value);
+      verifyDb.close();
+    } finally {
+      db.close();
+      try {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      } catch {
+        // ignore transient lock
       }
     }
   });

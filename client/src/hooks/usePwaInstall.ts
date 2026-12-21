@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -14,50 +14,74 @@ function detectStandalone(): boolean {
 
 function detectIos(): boolean {
   if (typeof navigator === 'undefined') return false;
-  return /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const ua = navigator.userAgent || '';
+  const isIPhonePadPod = /iPhone|iPad|iPod/i.test(ua);
+  const isIpadOs = navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1;
+  return isIPhonePadPod || isIpadOs;
 }
 
+// Module-level store so beforeinstallprompt is captured even before login/AppShell mounts
+let cachedPrompt: BeforeInstallPromptEvent | null = null;
+let cachedInstalled = detectStandalone();
+const listeners = new Set<() => void>();
+let initialized = false;
+
+function notify() {
+  for (const fn of listeners) fn();
+}
+
+export function initPwaInstallListener(): void {
+  if (initialized || typeof window === 'undefined') return;
+  initialized = true;
+  cachedInstalled = detectStandalone();
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    cachedPrompt = e as BeforeInstallPromptEvent;
+    notify();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    cachedInstalled = true;
+    cachedPrompt = null;
+    notify();
+  });
+}
+
+initPwaInstallListener();
+
 export function usePwaInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState<boolean>(detectStandalone);
+  const [, setTick] = useState(0);
   const [isIos] = useState<boolean>(detectIos);
 
   useEffect(() => {
-    const onBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-    const onAppInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    };
-
-    window.addEventListener('beforeinstallprompt', onBeforeInstall);
-    window.addEventListener('appinstalled', onAppInstalled);
+    initPwaInstallListener();
+    const bump = () => setTick((t) => t + 1);
+    listeners.add(bump);
     return () => {
-      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
-      window.removeEventListener('appinstalled', onAppInstalled);
+      listeners.delete(bump);
     };
   }, []);
 
-  const promptInstall = useCallback(async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
-    if (!deferredPrompt) return 'unavailable';
+  const promptInstall = async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
+    if (!cachedPrompt) return 'unavailable';
     try {
-      await deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
+      await cachedPrompt.prompt();
+      const choice = await cachedPrompt.userChoice;
       if (choice.outcome === 'accepted') {
-        setIsInstalled(true);
+        cachedInstalled = true;
       }
-      setDeferredPrompt(null);
+      cachedPrompt = null;
+      notify();
       return choice.outcome;
     } catch {
       return 'unavailable';
     }
-  }, [deferredPrompt]);
+  };
 
   return {
-    isInstalled,
-    canNativePrompt: Boolean(deferredPrompt),
+    isInstalled: cachedInstalled,
+    canNativePrompt: Boolean(cachedPrompt),
     isIos,
     promptInstall
   };

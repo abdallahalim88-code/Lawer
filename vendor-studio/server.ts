@@ -35,7 +35,16 @@ export interface VendorRequestContext {
 
 export interface VendorRouterOptions {
   projectRoot?: string | null;
+  baseDir?: string | null;
   tunnelUrlFile?: string;
+}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new VendorError('معرّف غير صالح في الرابط', 400);
+  }
 }
 
 function getLocalLanIp(): string {
@@ -57,7 +66,11 @@ function parseSessionCookie(req: http.IncomingMessage): string {
     if (idx === -1) continue;
     const key = part.slice(0, idx).trim();
     if (key === VENDOR_COOKIE) {
-      return decodeURIComponent(part.slice(idx + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch {
+        return '';
+      }
     }
   }
   const auth = req.headers.authorization ?? '';
@@ -100,7 +113,33 @@ async function readBody(req: http.IncomingMessage): Promise<Record<string, unkno
 export function createVendorRouter(db: DatabaseSync, options: VendorRouterOptions = {}) {
   const repo = new VendorRepository(db);
   const projectRoot = options.projectRoot ?? null;
+  const baseDir = options.baseDir ?? projectRoot ?? process.cwd();
   const tunnelUrlFile = options.tunnelUrlFile ?? '';
+
+  const loginFailures = new Map<string, { count: number; resetAt: number }>();
+  const LOGIN_WINDOW_MS = 5 * 60 * 1000;
+  const LOGIN_MAX_FAILURES = 20;
+
+  function checkLoginRateLimit(ip: string): void {
+    const key = ip || 'local';
+    const now = Date.now();
+    const entry = loginFailures.get(key);
+    if (!entry || entry.resetAt <= now) return;
+    if (entry.count >= LOGIN_MAX_FAILURES) {
+      throw new VendorError('تم تجاوز عدد محاولات الدخول المسموح بها. يرجى الانتظار 5 دقائق.', 429);
+    }
+  }
+
+  function recordLoginFailure(ip: string): void {
+    const key = ip || 'local';
+    const now = Date.now();
+    const entry = loginFailures.get(key);
+    if (!entry || entry.resetAt <= now) {
+      loginFailures.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+    } else {
+      entry.count += 1;
+    }
+  }
 
   const buildState = {
     running: false,
@@ -125,7 +164,12 @@ export function createVendorRouter(db: DatabaseSync, options: VendorRouterOption
     body: Record<string, unknown> = {},
     context: VendorRequestContext = {}
   ): VendorApiResponse {
-    const url = new URL(rawUrl, 'http://127.0.0.1');
+    let url: URL;
+    try {
+      url = new URL(rawUrl, 'http://127.0.0.1');
+    } catch {
+      return { statusCode: 400, data: { error: 'رابط الطلب غير صالح' } };
+    }
     const pathname = url.pathname;
 
     try {
@@ -148,12 +192,22 @@ export function createVendorRouter(db: DatabaseSync, options: VendorRouterOption
       }
 
       if (method === 'POST' && pathname === '/api/vendor/auth/login') {
-        const result = repo.authenticate(String(body.username ?? ''), String(body.password ?? ''));
-        return {
-          statusCode: 200,
-          data: { authenticated: true, user: result.user, token: result.token },
-          cookies: [buildCookie(result.token, context.isHttps)]
-        };
+        const ip = context.clientIp || 'local';
+        checkLoginRateLimit(ip);
+        try {
+          const result = repo.authenticate(String(body.username ?? ''), String(body.password ?? ''));
+          loginFailures.delete(ip);
+          return {
+            statusCode: 200,
+            data: { authenticated: true, user: result.user, token: result.token },
+            cookies: [buildCookie(result.token, context.isHttps)]
+          };
+        } catch (err) {
+          if (err instanceof VendorError && err.statusCode === 401) {
+            recordLoginFailure(ip);
+          }
+          throw err;
+        }
       }
 
       if (method === 'GET' && pathname === '/api/vendor/auth/me') {
@@ -214,13 +268,13 @@ export function createVendorRouter(db: DatabaseSync, options: VendorRouterOption
 
       const subStatusMatch = pathname.match(/^\/api\/vendor\/subscribers\/([^/]+)\/status$/);
       if (subStatusMatch && method === 'POST') {
-        const id = decodeURIComponent(subStatusMatch[1]);
+        const id = safeDecode(subStatusMatch[1]);
         return { statusCode: 200, data: repo.setSubscriberStatus(id, String(body.status ?? '') as never) };
       }
 
       const subMatch = pathname.match(/^\/api\/vendor\/subscribers\/([^/]+)$/);
       if (subMatch) {
-        const id = decodeURIComponent(subMatch[1]);
+        const id = safeDecode(subMatch[1]);
         if (method === 'GET') {
           const item = repo.getSubscriber(id);
           if (!item) throw new VendorError('المشترك غير موجود', 404);
@@ -253,11 +307,8 @@ export function createVendorRouter(db: DatabaseSync, options: VendorRouterOption
       }
 
       if (method === 'POST' && pathname === '/api/vendor/licenses/activate-local') {
-        if (!projectRoot) {
-          throw new VendorError('مسار المشروع غير متاح للتفعيل المحلي المباشر', 400);
-        }
         try {
-          const activated = activateLocalClientDatabase(projectRoot, String(body.serialKey ?? ''));
+          const activated = activateLocalClientDatabase(projectRoot, String(body.serialKey ?? ''), baseDir);
           return { statusCode: 200, data: { ok: true, ...activated } };
         } catch (err) {
           throw new VendorError(err instanceof Error ? err.message : 'تعذر التفعيل المحلي', 400);
@@ -453,10 +504,14 @@ self.addEventListener('fetch', (e) => {
         }
         const port = options.port ?? (Number(process.env.VENDOR_PORT || '3099') || 3099);
         const lanUrl = `http://${getLocalLanIp()}:${port}`;
-        const tunnelUrl =
-          options.tunnelUrlFile && fs.existsSync(options.tunnelUrlFile)
-            ? fs.readFileSync(options.tunnelUrlFile, 'utf8').trim()
-            : '';
+        let tunnelUrl = '';
+        if (options.tunnelUrlFile && fs.existsSync(options.tunnelUrlFile)) {
+          try {
+            tunnelUrl = fs.readFileSync(options.tunnelUrlFile, 'utf8').trim();
+          } catch {
+            tunnelUrl = '';
+          }
+        }
         const lanQr = await QRCode.toDataURL(lanUrl, { width: 220, margin: 1 });
         const tunnelQr = tunnelUrl ? await QRCode.toDataURL(tunnelUrl, { width: 220, margin: 1 }) : '';
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -525,7 +580,35 @@ if (isMain) {
     process.env.VENDOR_TUNNEL_URL_FILE?.trim() || path.join(path.dirname(dbPath), '.tunnel-url');
 
   const db = createVendorDatabase(dbPath);
-  const server = createVendorServer(db, { projectRoot, tunnelUrlFile, port });
+  const baseDir = path.dirname(path.dirname(path.resolve(dbPath)));
+  const server = createVendorServer(db, { projectRoot, baseDir, tunnelUrlFile, port });
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(`[Sanad Vendor Studio] Server error: ${err.message}`);
+    try {
+      db.close();
+    } catch {
+      // ignore close error
+    }
+    process.exit(1);
+  });
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const forceTimer = setTimeout(() => process.exit(0), 5000);
+    forceTimer.unref?.();
+    server.close(() => {
+      try {
+        db.close();
+      } catch {
+        // ignore
+      }
+      process.exit(0);
+    });
+    server.closeAllConnections?.();
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
   server.listen(port, host, () => {
     console.log(`Sanad Vendor Studio listening at http://127.0.0.1:${port} (LAN: http://${getLocalLanIp()}:${port})`);
   });

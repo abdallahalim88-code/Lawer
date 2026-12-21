@@ -5,13 +5,120 @@ using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace SanadSystemLauncher
 {
+    internal sealed class ChildJobObject : IDisposable
+    {
+        private IntPtr _handle = IntPtr.Zero;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+        {
+            public long PerProcessUserTimeLimit;
+            public long PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public UIntPtr MinimumWorkingSetSize;
+            public UIntPtr MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass;
+            public uint SchedulingClass;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct IO_COUNTERS
+        {
+            public ulong ReadOperationCount;
+            public ulong WriteOperationCount;
+            public ulong OtherOperationCount;
+            public ulong ReadTransferCount;
+            public ulong WriteTransferCount;
+            public ulong OtherTransferCount;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+            public IO_COUNTERS IoInfo;
+            public UIntPtr ProcessMemoryLimit;
+            public UIntPtr JobMemoryLimit;
+            public UIntPtr PeakProcessMemoryUsed;
+            public UIntPtr PeakJobMemoryUsed;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr CreateJobObject(IntPtr lpJobAttributes, string lpName);
+
+        [DllImport("kernel32.dll")]
+        private static extern bool SetInformationJobObject(IntPtr hJob, int infoType, IntPtr lpJobObjectInfo, uint cbJobObjectInfoLength);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        private const int JobObjectExtendedLimitInformation = 9;
+        private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+
+        public ChildJobObject()
+        {
+            try
+            {
+                _handle = CreateJobObject(IntPtr.Zero, null);
+                if (_handle != IntPtr.Zero)
+                {
+                    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+                    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                    int size = Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION));
+                    IntPtr ptr = Marshal.AllocHGlobal(size);
+                    try
+                    {
+                        Marshal.StructureToPtr(info, ptr, false);
+                        SetInformationJobObject(_handle, JobObjectExtendedLimitInformation, ptr, (uint)size);
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(ptr);
+                    }
+                }
+            }
+            catch
+            {
+                _handle = IntPtr.Zero;
+            }
+        }
+
+        public void AddProcess(Process process)
+        {
+            if (_handle == IntPtr.Zero || process == null) return;
+            try
+            {
+                AssignProcessToJobObject(_handle, process.Handle);
+            }
+            catch
+            {
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_handle != IntPtr.Zero)
+            {
+                try { CloseHandle(_handle); } catch { }
+                _handle = IntPtr.Zero;
+            }
+        }
+    }
+
     internal static class Program
     {
         [STAThread]
@@ -33,6 +140,8 @@ namespace SanadSystemLauncher
                     OpenAppWindow("http://127.0.0.1:" + existingPort.ToString());
                     return;
                 }
+
+                try { if (File.Exists(portFile)) File.Delete(portFile); } catch { }
 
                 string nodeExe = Path.Combine(appDir, "runtime", "node.exe");
                 if (!File.Exists(nodeExe))
@@ -66,7 +175,15 @@ namespace SanadSystemLauncher
                     port = FindFreePort();
                 }
 
-                Application.Run(new LauncherContext(appDir, dataDir, portFile, nodeExe, serverScript, staticDir, port));
+                LauncherContext context = new LauncherContext(appDir, dataDir, portFile, nodeExe, serverScript, staticDir, port);
+                if (context.StartupSucceeded)
+                {
+                    Application.Run(context);
+                }
+                else
+                {
+                    context.DisposeResources();
+                }
             }
         }
 
@@ -154,7 +271,7 @@ namespace SanadSystemLauncher
 
         private static int FindFreePort()
         {
-            TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+            TcpListener listener = new TcpListener(IPAddress.Any, 0);
             listener.Start();
             int port = ((IPEndPoint)listener.LocalEndpoint).Port;
             listener.Stop();
@@ -302,6 +419,10 @@ namespace SanadSystemLauncher
         private readonly string _localUrl;
         private readonly string _logPath;
 
+        private readonly ChildJobObject _job = new ChildJobObject();
+        private readonly object _tunnelLock = new object();
+        private readonly object _logLock = new object();
+
         private Process _serverProcess;
         private Process _tunnelProcess;
         private string _tunnelUrl = "";
@@ -310,6 +431,9 @@ namespace SanadSystemLauncher
         private readonly ToolStripMenuItem _tunnelMenuItem;
         private readonly ToolStripMenuItem _copyTunnelUrlMenuItem;
         private bool _exiting = false;
+        private bool _downloadingTunnel = false;
+
+        public bool StartupSucceeded { get; private set; }
 
         public LauncherContext(
             string appDir,
@@ -321,6 +445,7 @@ namespace SanadSystemLauncher
             int port
         )
         {
+            StartupSucceeded = false;
             _appDir = appDir;
             _dataDir = dataDir;
             _portFile = portFile;
@@ -342,10 +467,12 @@ namespace SanadSystemLauncher
             _copyTunnelUrlMenuItem.Visible = false;
             _copyTunnelUrlMenuItem.Click += delegate
             {
-                if (!string.IsNullOrEmpty(_tunnelUrl))
+                string currentUrl;
+                lock (_tunnelLock) { currentUrl = _tunnelUrl; }
+                if (!string.IsNullOrEmpty(currentUrl))
                 {
-                    try { Clipboard.SetText(_tunnelUrl); } catch { }
-                    _trayIcon.ShowBalloonTip(3000, "الرابط الأونلاين", "تم نسخ الرابط:\n" + _tunnelUrl, ToolTipIcon.Info);
+                    try { Clipboard.SetText(currentUrl); } catch { }
+                    _trayIcon.ShowBalloonTip(3000, "الرابط الأونلاين", "تم نسخ الرابط:\n" + currentUrl, ToolTipIcon.Info);
                 }
             };
 
@@ -375,14 +502,14 @@ namespace SanadSystemLauncher
             {
                 splash.Close();
                 splash.Dispose();
-                ShutdownAndExit();
+                CleanupBeforeExit();
                 return;
             }
 
             bool ready = false;
-            for (int i = 0; i < 30; i++)
+            for (int i = 0; i < 35; i++)
             {
-                if (_serverProcess.HasExited)
+                if (_serverProcess == null || _serverProcess.HasExited)
                 {
                     break;
                 }
@@ -404,9 +531,11 @@ namespace SanadSystemLauncher
                     "تعذر بدء خادم سند سيستم على المنفذ " + _port.ToString() + ".\nراجع سجل التشغيل في:\n" + _logPath,
                     "سند سيستم | Sanad System",
                     MessageBoxButtons.OK,
-                    MessageBoxIcon.Error
+                    MessageBoxIcon.Error,
+                    MessageBoxDefaultButton.Button1,
+                    MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign
                 );
-                ShutdownAndExit();
+                CleanupBeforeExit();
                 return;
             }
 
@@ -418,6 +547,10 @@ namespace SanadSystemLauncher
             {
             }
 
+            SystemEvents.SessionEnding += OnSessionEnding;
+            Application.ApplicationExit += OnApplicationExit;
+
+            StartupSucceeded = true;
             Program.OpenAppWindow(_localUrl);
             _trayIcon.ShowBalloonTip(
                 3500,
@@ -425,6 +558,16 @@ namespace SanadSystemLauncher
                 "النظام يعمل الآن على " + _localUrl + " (يمكنك إدارته من أيقونة شريط المهام).",
                 ToolTipIcon.Info
             );
+        }
+
+        private void OnSessionEnding(object sender, SessionEndingEventArgs e)
+        {
+            CleanupBeforeExit();
+        }
+
+        private void OnApplicationExit(object sender, EventArgs e)
+        {
+            CleanupBeforeExit();
         }
 
         private bool StartServerProcess(string nodeExe, string serverScript, string staticDir)
@@ -461,7 +604,9 @@ namespace SanadSystemLauncher
                 {
                     if (!string.IsNullOrEmpty(e.Data)) AppendLog("[ERR] " + e.Data);
                 };
+                _serverProcess.Exited += OnServerExited;
                 _serverProcess.Start();
+                _job.AddProcess(_serverProcess);
                 _serverProcess.BeginOutputReadLine();
                 _serverProcess.BeginErrorReadLine();
                 return true;
@@ -478,14 +623,45 @@ namespace SanadSystemLauncher
             }
         }
 
-        private void AppendLog(string line)
+        private void OnServerExited(object sender, EventArgs e)
         {
+            if (_exiting || !StartupSucceeded) return;
+            AppendLog("[ERR] Server process exited unexpectedly.");
             try
             {
-                File.AppendAllText(_logPath, DateTime.Now.ToString("s") + " " + line + Environment.NewLine, Encoding.UTF8);
+                if (_uiMarshaller != null && _uiMarshaller.IsHandleCreated)
+                {
+                    _uiMarshaller.BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (_exiting) return;
+                        MessageBox.Show(
+                            "توقف خادم سند سيستم بشكل غير متوقع.\nراجع السجل في:\n" + _logPath,
+                            "سند سيستم | Sanad System",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning,
+                            MessageBoxDefaultButton.Button1,
+                            MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign
+                        );
+                        ShutdownAndExit();
+                    });
+                }
             }
             catch
             {
+            }
+        }
+
+        private void AppendLog(string line)
+        {
+            lock (_logLock)
+            {
+                try
+                {
+                    File.AppendAllText(_logPath, DateTime.Now.ToString("s") + " " + line + Environment.NewLine, Encoding.UTF8);
+                }
+                catch
+                {
+                }
             }
         }
 
@@ -541,8 +717,6 @@ namespace SanadSystemLauncher
             {
             }
         }
-
-        private bool _downloadingTunnel = false;
 
         private void OnToggleTunnelClick(object sender, EventArgs e)
         {
@@ -621,11 +795,12 @@ namespace SanadSystemLauncher
 
                 try
                 {
-                    if (_uiMarshaller != null && _uiMarshaller.IsHandleCreated)
+                    if (!_exiting && _uiMarshaller != null && _uiMarshaller.IsHandleCreated)
                     {
                         _uiMarshaller.BeginInvoke((MethodInvoker)delegate
                         {
                             _downloadingTunnel = false;
+                            if (_exiting) return;
                             if (!string.IsNullOrEmpty(downloadedPath))
                             {
                                 StartTunnelWithCommand(downloadedPath);
@@ -662,7 +837,10 @@ namespace SanadSystemLauncher
         {
             try
             {
-                _tunnelUrl = "";
+                lock (_tunnelLock)
+                {
+                    _tunnelUrl = "";
+                }
                 ProcessStartInfo psi = new ProcessStartInfo();
                 psi.FileName = cfCmd;
                 psi.Arguments = "tunnel --url " + _localUrl;
@@ -673,9 +851,12 @@ namespace SanadSystemLauncher
 
                 _tunnelProcess = new Process();
                 _tunnelProcess.StartInfo = psi;
+                _tunnelProcess.EnableRaisingEvents = true;
                 _tunnelProcess.OutputDataReceived += OnTunnelOutput;
                 _tunnelProcess.ErrorDataReceived += OnTunnelOutput;
+                _tunnelProcess.Exited += OnTunnelExited;
                 _tunnelProcess.Start();
+                _job.AddProcess(_tunnelProcess);
                 _tunnelProcess.BeginOutputReadLine();
                 _tunnelProcess.BeginErrorReadLine();
 
@@ -688,44 +869,79 @@ namespace SanadSystemLauncher
             }
         }
 
+        private void OnTunnelExited(object sender, EventArgs e)
+        {
+            if (_exiting) return;
+            try
+            {
+                if (_uiMarshaller != null && _uiMarshaller.IsHandleCreated)
+                {
+                    _uiMarshaller.BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (_exiting) return;
+                        lock (_tunnelLock)
+                        {
+                            _tunnelUrl = "";
+                        }
+                        try { if (File.Exists(_tunnelUrlFile)) File.Delete(_tunnelUrlFile); } catch { }
+                        _tunnelMenuItem.Text = "تشغيل رابط أونلاين (Cloudflare Tunnel)";
+                        _copyTunnelUrlMenuItem.Visible = false;
+                    });
+                }
+            }
+            catch
+            {
+            }
+        }
+
         private void OnTunnelOutput(object sender, DataReceivedEventArgs e)
         {
             if (string.IsNullOrEmpty(e.Data)) return;
-            Match m = Regex.Match(e.Data, @"https://[a-zA-Z0-9\-]+\.trycloudflare\.com");
-            if (m.Success && string.IsNullOrEmpty(_tunnelUrl))
+            Match m = Regex.Match(e.Data, @"https://(?!api\.)[a-zA-Z0-9\-]+\.trycloudflare\.com");
+            if (!m.Success) return;
+
+            string foundUrl = "";
+            lock (_tunnelLock)
             {
-                _tunnelUrl = m.Value;
-                try { File.WriteAllText(_tunnelUrlFile, _tunnelUrl, Encoding.UTF8); } catch { }
-                _trayIcon.ShowBalloonTip(5000, "الرابط الأونلاين جاهز", "تم نسخ الرابط:\n" + _tunnelUrl, ToolTipIcon.Info);
-                try
+                if (string.IsNullOrEmpty(_tunnelUrl))
                 {
-                    if (_uiMarshaller != null && _uiMarshaller.IsHandleCreated)
+                    _tunnelUrl = m.Value;
+                    foundUrl = _tunnelUrl;
+                }
+            }
+            if (string.IsNullOrEmpty(foundUrl)) return;
+
+            try { File.WriteAllText(_tunnelUrlFile, foundUrl, Encoding.UTF8); } catch { }
+            try
+            {
+                if (!_exiting && _uiMarshaller != null && _uiMarshaller.IsHandleCreated)
+                {
+                    _uiMarshaller.BeginInvoke((MethodInvoker)delegate
                     {
-                        _uiMarshaller.BeginInvoke((MethodInvoker)delegate
+                        if (_exiting) return;
+                        try { Clipboard.SetText(foundUrl); } catch { }
+                        _trayIcon.ShowBalloonTip(5000, "الرابط الأونلاين جاهز", "تم نسخ الرابط:\n" + foundUrl, ToolTipIcon.Info);
+                        _tunnelMenuItem.Text = "إيقاف الرابط الأونلاين (" + foundUrl + ")";
+                        _copyTunnelUrlMenuItem.Visible = true;
+                        DialogResult openNow = MessageBox.Show(
+                            "تم تشغيل الرابط الأونلاين بنجاح وتم نسخه تلقائياً للحافظة:\n\n" +
+                            foundUrl +
+                            "\n\nيمكنك إرساله الآن للموبايل أو لأي جهاز للوصول للنظام.\nهل تريد فتح الرابط الأونلاين في المتصفح الآن؟",
+                            "الرابط الأونلاين جاهز | Sanad System",
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Information,
+                            MessageBoxDefaultButton.Button1,
+                            MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign
+                        );
+                        if (openNow == DialogResult.Yes)
                         {
-                            try { Clipboard.SetText(_tunnelUrl); } catch { }
-                            _tunnelMenuItem.Text = "إيقاف الرابط الأونلاين (" + _tunnelUrl + ")";
-                            _copyTunnelUrlMenuItem.Visible = true;
-                            DialogResult openNow = MessageBox.Show(
-                                "تم تشغيل الرابط الأونلاين بنجاح وتم نسخه تلقائياً للحافظة:\n\n" +
-                                _tunnelUrl +
-                                "\n\nيمكنك إرساله الآن للموبايل أو لأي جهاز للوصول للنظام.\nهل تريد فتح الرابط الأونلاين في المتصفح الآن؟",
-                                "الرابط الأونلاين جاهز | Sanad System",
-                                MessageBoxButtons.YesNo,
-                                MessageBoxIcon.Information,
-                                MessageBoxDefaultButton.Button1,
-                                MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign
-                            );
-                            if (openNow == DialogResult.Yes)
-                            {
-                                Program.OpenInDefaultBrowser(_tunnelUrl);
-                            }
-                        });
-                    }
+                            Program.OpenInDefaultBrowser(foundUrl);
+                        }
+                    });
                 }
-                catch
-                {
-                }
+            }
+            catch
+            {
             }
         }
 
@@ -777,41 +993,49 @@ namespace SanadSystemLauncher
             return null;
         }
 
-        private void StopTunnel()
+        private static void KillAndDisposeProcess(Process proc)
         {
+            if (proc == null) return;
             try
             {
-                if (_tunnelProcess != null && !_tunnelProcess.HasExited)
+                if (!proc.HasExited)
                 {
-                    _tunnelProcess.Kill();
+                    proc.Kill();
+                    proc.WaitForExit(3000);
                 }
             }
             catch
             {
             }
+            try { proc.Dispose(); } catch { }
+        }
+
+        private void StopTunnel()
+        {
+            Process proc = _tunnelProcess;
             _tunnelProcess = null;
-            _tunnelUrl = "";
+            KillAndDisposeProcess(proc);
+            lock (_tunnelLock)
+            {
+                _tunnelUrl = "";
+            }
             try { if (File.Exists(_tunnelUrlFile)) File.Delete(_tunnelUrlFile); } catch { }
-            _tunnelMenuItem.Text = "تشغيل رابط أونلاين (Cloudflare Tunnel)";
+            if (_tunnelMenuItem != null) _tunnelMenuItem.Text = "تشغيل رابط أونلاين (Cloudflare Tunnel)";
             if (_copyTunnelUrlMenuItem != null) _copyTunnelUrlMenuItem.Visible = false;
         }
 
-        private void ShutdownAndExit()
+        private void CleanupBeforeExit()
         {
             if (_exiting) return;
             _exiting = true;
 
+            try { SystemEvents.SessionEnding -= OnSessionEnding; } catch { }
+            try { Application.ApplicationExit -= OnApplicationExit; } catch { }
+
             StopTunnel();
-            try
-            {
-                if (_serverProcess != null && !_serverProcess.HasExited)
-                {
-                    _serverProcess.Kill();
-                }
-            }
-            catch
-            {
-            }
+            Process srv = _serverProcess;
+            _serverProcess = null;
+            KillAndDisposeProcess(srv);
 
             try
             {
@@ -821,12 +1045,27 @@ namespace SanadSystemLauncher
             {
             }
 
-            _trayIcon.Visible = false;
-            _trayIcon.Dispose();
+            _job.Dispose();
+
+            if (_trayIcon != null)
+            {
+                try { _trayIcon.Visible = false; } catch { }
+                try { _trayIcon.Dispose(); } catch { }
+            }
             if (_uiMarshaller != null)
             {
                 try { _uiMarshaller.Dispose(); } catch { }
             }
+        }
+
+        public void DisposeResources()
+        {
+            CleanupBeforeExit();
+        }
+
+        private void ShutdownAndExit()
+        {
+            CleanupBeforeExit();
             ExitThread();
         }
     }

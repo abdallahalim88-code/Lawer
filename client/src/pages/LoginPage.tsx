@@ -53,7 +53,7 @@ export function LoginPage({
       <div className="login-card">
         <div className="login-header">
           <SanadLogo size={82} showText />
-          <p className="login-subtitle" style={{ marginTop: 8, fontWeight: 600, color: 'var(--color-navy-800)' }}>
+          <p className="login-subtitle" style={{ marginTop: 8, fontWeight: 600, color: 'var(--color-ink-secondary)' }}>
             {PRODUCT_SUBTITLE}
           </p>
           <p className="login-subtitle">

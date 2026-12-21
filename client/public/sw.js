@@ -1,8 +1,11 @@
-const CACHE_NAME = 'sanad-shell-v1';
+const CACHE_NAME = 'sanad-shell-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/manifest.webmanifest', '/icons/sanad-192.png'])).catch(() => undefined)
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(['/', '/manifest.webmanifest', '/icons/sanad-192.png']))
+      .catch(() => undefined)
   );
   self.skipWaiting();
 });
@@ -23,7 +26,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api')) return;
 
-  // Network-first with lightweight cache fallback for offline resilience
+  // Network-first with safe cache fallback (never serve HTML for failed JS/CSS/PNG requests)
   event.respondWith(
     fetch(req)
       .then((res) => {
@@ -33,6 +36,14 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match('/')))
+      .catch(async () => {
+        const cached = await caches.match(req);
+        if (cached) return cached;
+        if (req.mode === 'navigate') {
+          const home = await caches.match('/');
+          if (home) return home;
+        }
+        return new Response('Offline', { status: 503, statusText: 'Offline' });
+      })
   );
 });

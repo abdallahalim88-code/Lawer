@@ -28,7 +28,7 @@ export function Modal({ open, title, onClose, children, footer, size = 'md' }: M
         className={`modal-panel ${size === 'sm' ? 'modal-sm' : size === 'lg' ? 'modal-lg' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-header">
+        <div className="modal-header no-print">
           <h3 className="modal-title">{title}</h3>
           <button
             type="button"
@@ -40,7 +40,7 @@ export function Modal({ open, title, onClose, children, footer, size = 'md' }: M
           </button>
         </div>
         <div className="modal-body">{children}</div>
-        {footer && <div className="modal-footer">{footer}</div>}
+        {footer && <div className="modal-footer no-print">{footer}</div>}
       </div>
     </div>
   );

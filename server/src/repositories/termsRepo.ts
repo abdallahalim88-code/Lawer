@@ -204,7 +204,10 @@ export class TermsRepository {
     const maxRow = this.db
       .prepare('SELECT COALESCE(MAX(sort_order), 0) AS max_order FROM lookup_terms WHERE category = ?')
       .get(category) as { max_order: number };
-    const sortOrder = typeof input.sortOrder === 'number' ? input.sortOrder : Number(maxRow.max_order) + 1;
+    const sortOrder =
+      typeof input.sortOrder === 'number' && Number.isFinite(input.sortOrder)
+        ? Math.floor(input.sortOrder)
+        : Number(maxRow.max_order) + 1;
     const appealDays =
       category === 'litigation_degrees'
         ? input.appealDays !== undefined && input.appealDays !== null
@@ -254,7 +257,10 @@ export class TermsRepository {
       });
     }
 
-    const nextOrder = typeof input.sortOrder === 'number' ? input.sortOrder : existing.sort_order;
+    const nextOrder =
+      typeof input.sortOrder === 'number' && Number.isFinite(input.sortOrder)
+        ? Math.floor(input.sortOrder)
+        : existing.sort_order;
     const nextAppealDays =
       existing.category === 'litigation_degrees'
         ? input.appealDays !== undefined

@@ -44,7 +44,7 @@ export function signLeaseToken(payload: LicenseLeasePayload): string {
     v: payload.v,
     u: payload.u
   };
-  if (typeof payload.mu === 'number' && Number.isFinite(payload.mu) && payload.mu >= 0) {
+  if (typeof payload.mu === 'number' && Number.isFinite(payload.mu) && payload.mu >= 1) {
     cleanPayload.mu = Math.floor(payload.mu);
   }
   if (typeof payload.md === 'number' && Number.isFinite(payload.md) && payload.md >= 0) {
@@ -78,10 +78,16 @@ export function generateLicenseKey(options: KeygenOptions): {
   if (options.lifetime) {
     expiresAt = '9999-12-31';
   } else if (options.expiresAt) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(options.expiresAt.trim())) {
-      throw new Error('Invalid expiration date format (expected YYYY-MM-DD).');
+    const cleanExp = options.expiresAt.trim();
+    const expMs = Date.parse(`${cleanExp}T00:00:00Z`);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(cleanExp) ||
+      Number.isNaN(expMs) ||
+      new Date(expMs).toISOString().slice(0, 10) !== cleanExp
+    ) {
+      throw new Error('Invalid expiration date format (expected valid YYYY-MM-DD).');
     }
-    expiresAt = options.expiresAt.trim();
+    expiresAt = cleanExp;
   } else {
     const days = options.days && options.days > 0 ? options.days : 365;
     const d = new Date();

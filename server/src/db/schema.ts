@@ -293,28 +293,41 @@ export function initializeSchema(db: DatabaseSync): void {
     const hiddenExpr = preCols.has('is_hidden') ? 'is_hidden' : '0';
     const permsExpr = preCols.has('permissions_json') ? 'permissions_json' : "''";
 
-    db.exec(`
-      PRAGMA foreign_keys = OFF;
-      CREATE TABLE users_migrated (
-        id TEXT PRIMARY KEY,
-        username TEXT NOT NULL DEFAULT '',
-        password_hash TEXT NOT NULL DEFAULT '',
-        full_name TEXT NOT NULL,
-        email TEXT NOT NULL UNIQUE,
-        phone TEXT NOT NULL DEFAULT '',
-        role TEXT NOT NULL CHECK (role IN ('admin', 'lawyer', 'archivist', 'maintenance')),
-        specialty TEXT NOT NULL DEFAULT '',
-        is_active INTEGER NOT NULL DEFAULT 1,
-        is_hidden INTEGER NOT NULL DEFAULT 0,
-        permissions_json TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL
-      );
-      INSERT INTO users_migrated (id, username, password_hash, full_name, email, phone, role, specialty, is_active, is_hidden, permissions_json, created_at)
-      SELECT id, ${usernameExpr}, ${passHashExpr}, full_name, email, phone, role, specialty, is_active, ${hiddenExpr}, ${permsExpr}, created_at FROM users;
-      DROP TABLE users;
-      ALTER TABLE users_migrated RENAME TO users;
-      PRAGMA foreign_keys = ON;
-    `);
+    db.exec('PRAGMA foreign_keys = OFF;');
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.exec(`
+        DROP TABLE IF EXISTS users_migrated;
+        CREATE TABLE users_migrated (
+          id TEXT PRIMARY KEY,
+          username TEXT NOT NULL DEFAULT '',
+          password_hash TEXT NOT NULL DEFAULT '',
+          full_name TEXT NOT NULL,
+          email TEXT NOT NULL UNIQUE,
+          phone TEXT NOT NULL DEFAULT '',
+          role TEXT NOT NULL CHECK (role IN ('admin', 'lawyer', 'archivist', 'maintenance')),
+          specialty TEXT NOT NULL DEFAULT '',
+          is_active INTEGER NOT NULL DEFAULT 1,
+          is_hidden INTEGER NOT NULL DEFAULT 0,
+          permissions_json TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        INSERT INTO users_migrated (id, username, password_hash, full_name, email, phone, role, specialty, is_active, is_hidden, permissions_json, created_at)
+        SELECT id, ${usernameExpr}, ${passHashExpr}, full_name, email, phone, role, specialty, is_active, ${hiddenExpr}, ${permsExpr}, created_at FROM users;
+        DROP TABLE users;
+        ALTER TABLE users_migrated RENAME TO users;
+      `);
+      db.exec('COMMIT;');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK;');
+      } catch {
+        // ignore rollback error
+      }
+      throw err;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON;');
+    }
   }
 
   const userColumns = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
@@ -398,7 +411,7 @@ export function initializeSchema(db: DatabaseSync): void {
   `);
 
   db.exec(`
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username != '';
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(lower(username)) WHERE username != '';
     CREATE UNIQUE INDEX IF NOT EXISTS idx_cases_paper_file_number ON cases(paper_file_number) WHERE paper_file_number != '';
     CREATE UNIQUE INDEX IF NOT EXISTS idx_poa_paper_file_number ON powers_of_attorney(paper_file_number) WHERE paper_file_number != '';
     CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_works_paper_file_number ON admin_works(paper_file_number) WHERE paper_file_number != '';

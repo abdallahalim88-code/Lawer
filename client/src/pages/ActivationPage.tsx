@@ -8,6 +8,7 @@ import {
   type OfficeBranding
 } from '@shared/types';
 import { ApiError, api } from '../services/api';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { SanadLogo } from '../components/SanadLogo';
 
 interface ActivationPageProps {
@@ -47,13 +48,9 @@ export default function ActivationPage({
   const [maintError, setMaintError] = useState<string | null>(null);
 
   async function handleCopyMachineId() {
-    try {
-      await navigator.clipboard.writeText(licenseStatus.machineId);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
+    const ok = await copyTextToClipboard(licenseStatus.machineId);
+    setCopied(ok);
+    if (ok) window.setTimeout(() => setCopied(false), 2000);
   }
 
   async function handleCheckOnline() {

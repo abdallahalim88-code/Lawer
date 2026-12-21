@@ -39,7 +39,7 @@ export function ClientsPage({
   const canPrint = can('canPrint');
 
   const [clients, setClients] = useState<Client[]>([]);
-  const [search, setSearch] = useState(initialSearch);
+  const [search, setSearch] = useState(canSearch ? initialSearch : '');
   const [loading, setLoading] = useState(true);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -74,8 +74,8 @@ export function ClientsPage({
   };
 
   useEffect(() => {
-    setSearch(initialSearch);
-  }, [initialSearch]);
+    setSearch(canSearch ? initialSearch : '');
+  }, [initialSearch, canSearch]);
 
   const loadClients = useCallback(async () => {
     setLoading(true);

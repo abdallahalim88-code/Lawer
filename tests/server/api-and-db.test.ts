@@ -1849,4 +1849,107 @@ describe('Law Office Demo API & SQLite Data Layer', () => {
       }
     }
   });
+
+  it('prevents re-activation from clearing suspended lease/HWM, forwards setup deviceId, clears sessions on restore, and rejects invalid expiry', () => {
+    // Invalid calendar expiry date rejected by keygen
+    assert.throws(() =>
+      generateLicenseKey({ machineId: getMachineId(), expiresAt: '2026-99-99', plan: 'PRO' })
+    );
+
+    const freshDb = createDatabase(':memory:', { mode: 'clean' });
+    const router = createApiRouter(freshDb);
+    try {
+      const machineId = getMachineId();
+      const serial = generateLicenseKey({
+        machineId,
+        days: 120,
+        plan: 'PRO',
+        maxOfflineDays: 2,
+        onlineCheckUrl: 'https://vendor.sanad.test'
+      }).serialKey;
+
+      assert.equal(router('POST', '/api/license/activate', { serialKey: serial }).statusCode, 200);
+
+      // Setup forwards deviceId onto the created admin session
+      const setupRes = router(
+        'POST',
+        '/api/setup',
+        {
+          officeName: 'مكتب اختبار التدقيق',
+          counselorName: 'أ. أحمد',
+          adminUsername: 'audit_admin',
+          adminPassword: 'Password@123',
+          adminEmail: 'audit@office.local'
+        },
+        { deviceId: 'pc-audit-device-01', userAgent: 'Mozilla/5.0 Windows NT 10.0' }
+      );
+      assert.equal(setupRes.statusCode, 200);
+      const adminTok = (setupRes.data as { token: string }).token;
+      const sessionsRow = freshDb
+        .prepare('SELECT device_id FROM sessions WHERE token = ?')
+        .get(adminTok) as { device_id?: string } | undefined;
+      assert.equal(sessionsRow?.device_id, 'pc-audit-device-01');
+
+      // Inject suspended lease and future HWM, then re-activate the exact same key
+      const suspendedLease = signLeaseToken({
+        m: machineId,
+        s: 'suspended',
+        e: '2028-12-31',
+        p: 'PRO',
+        v: new Date().toISOString(),
+        u: new Date(Date.now() + 86400000).toISOString(),
+        od: 2
+      });
+      const futureHwm = signClockHwm(machineId, Date.now() + 3 * 86400000);
+      freshDb
+        .prepare("INSERT INTO system_meta (key, value) VALUES ('license_lease_token', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(suspendedLease);
+      freshDb
+        .prepare("INSERT INTO system_meta (key, value) VALUES ('license_clock_hwm', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(futureHwm);
+
+      const reactivateRes = router('POST', '/api/license/activate', { serialKey: serial });
+      assert.equal(reactivateRes.statusCode, 400);
+
+      // Lease must still remain suspended in system_meta
+      const leaseAfter = freshDb
+        .prepare("SELECT value FROM system_meta WHERE key = 'license_lease_token'")
+        .get() as { value?: string } | undefined;
+      assert.equal(leaseAfter?.value, suspendedLease);
+
+      // Maintenance backup & restore clears non-maintenance sessions and returns health
+      const maintLogin = router('POST', '/api/auth/login', {
+        username: 'sysmaint',
+        password: process.env.LAW_OFFICE_MAINT_PASS || 'REMOVED_COMPROMISED_SECRET'
+      });
+      assert.equal(maintLogin.statusCode, 200);
+      const maintTok = (maintLogin.data as { token: string }).token;
+
+      const bkRes = router('GET', '/api/system/backup', {}, { sessionToken: maintTok });
+      assert.equal(bkRes.statusCode, 200);
+      assert.ok(bkRes.binary);
+
+      const restoreRes = router(
+        'POST',
+        '/api/maintenance/restore',
+        { base64Data: bkRes.binary.buffer.toString('base64') },
+        { sessionToken: maintTok }
+      );
+      assert.equal(restoreRes.statusCode, 200);
+      const restoreData = restoreRes.data as { ok: boolean; health: { integrityOk: boolean } };
+      assert.equal(restoreData.ok, true);
+      assert.equal(restoreData.health.integrityOk, true);
+
+      const oldAdminStillExists = freshDb
+        .prepare('SELECT token FROM sessions WHERE token = ?')
+        .get(adminTok) as { token?: string } | undefined;
+      assert.equal(oldAdminStillExists, undefined);
+      const maintStillExists = freshDb
+        .prepare('SELECT token FROM sessions WHERE token = ?')
+        .get(maintTok) as { token?: string } | undefined;
+      assert.equal(maintStillExists?.token, maintTok);
+    } finally {
+      freshDb.close();
+    }
+  });
 });

@@ -127,8 +127,10 @@ generateVendorIcon(icoPath);
 
 const cscExe = findCscExe();
 const launcherCs = path.join(rootDir, 'scripts', 'launcher', 'SanadVendorLauncher.cs');
+const exeTemp = path.join(outDir, '.SanadVendorStudio.tmp.exe');
 const exeOut = path.join(outDir, 'SanadVendorStudio.exe');
 try {
+  try { fs.rmSync(exeTemp, { force: true }); } catch {}
   execFileSync(
     cscExe,
     [
@@ -136,7 +138,7 @@ try {
       '/optimize+',
       '/target:winexe',
       `/win32icon:${icoPath}`,
-      `/out:${exeOut}`,
+      `/out:${exeTemp}`,
       '/reference:System.dll',
       '/reference:System.Drawing.dll',
       '/reference:System.Windows.Forms.dll',
@@ -144,9 +146,12 @@ try {
     ],
     { cwd: rootDir, stdio: 'inherit' }
   );
+  fs.copyFileSync(exeTemp, exeOut);
 } catch (err) {
   console.error('Could not overwrite SanadVendorStudio.exe (is it currently open?).', err);
   process.exit(1);
+} finally {
+  try { fs.rmSync(exeTemp, { force: true }); } catch {}
 }
 
 const ownerGuide = [

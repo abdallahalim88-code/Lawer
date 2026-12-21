@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './styles/tokens.css';
 import './styles/app.css';
+import './hooks/usePwaInstall';
 import App from './App';
 
 try {

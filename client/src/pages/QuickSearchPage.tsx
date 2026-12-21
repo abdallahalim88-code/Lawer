@@ -39,6 +39,7 @@ export function QuickSearchPage({
   const { terms } = useLookupTerms();
   const { can } = useCurrentUser();
   const canSearch = can('canSearch');
+  const canDownload = can('canDownload');
 
   // Case search filters
   const [casePaperFile, setCasePaperFile] = useState('');
@@ -385,16 +386,24 @@ export function QuickSearchPage({
                         <td>{cs.court}</td>
                         <td>{cs.circuit || '—'}</td>
                         <td>
-                          <button
-                            type="button"
-                            className="badge badge-gold"
-                            style={{ cursor: 'pointer' }}
-                            onClick={() => onNavigate(`/archive?caseId=${cs.id}`)}
-                          >
-                            <FolderArchive size={13} />
-                            {cs.documentsCount ?? 0} مستند إلكتروني
-                            {cs.electronicFolderCodes ? ` (${cs.electronicFolderCodes})` : ''}
-                          </button>
+                          {canDownload ? (
+                            <button
+                              type="button"
+                              className="badge badge-gold"
+                              style={{ cursor: 'pointer' }}
+                              onClick={() => onNavigate(`/archive?caseId=${cs.id}`)}
+                            >
+                              <FolderArchive size={13} />
+                              {cs.documentsCount ?? 0} مستند إلكتروني
+                              {cs.electronicFolderCodes ? ` (${cs.electronicFolderCodes})` : ''}
+                            </button>
+                          ) : (
+                            <span className="badge badge-gold">
+                              <FolderArchive size={13} />
+                              {cs.documentsCount ?? 0} مستند إلكتروني
+                              {cs.electronicFolderCodes ? ` (${cs.electronicFolderCodes})` : ''}
+                            </span>
+                          )}
                         </td>
                         <td>
                           <CaseStatusBadge status={cs.status} />

@@ -87,17 +87,24 @@ export function CaseDetailPage({
   const [docCategory, setDocCategory] = useState<string>(DOC_CATEGORIES[0]);
   const [docFolderId, setDocFolderId] = useState('');
   const [docSummary, setDocSummary] = useState('');
+  const [quickSaving, setQuickSaving] = useState(false);
   const [paperFileInput, setPaperFileInput] = useState('');
   const [physicalArchiveInput, setPhysicalArchiveInput] = useState('');
   const [savingArchiveLoc, setSavingArchiveLoc] = useState(false);
 
   const { showToast } = useToast();
-  const { can } = useCurrentUser();
+  const { user, can } = useCurrentUser();
   const canAdd = can('canAdd');
   const canEdit = can('canEdit');
   const canPrint = can('canPrint');
   const canDownload = can('canDownload');
   const { terms } = useLookupTerms();
+
+  useEffect(() => {
+    if (!docOpen && terms.docCategories[0]) {
+      setDocCategory((prev) => (terms.docCategories.includes(prev) ? prev : terms.docCategories[0]));
+    }
+  }, [docOpen, terms.docCategories]);
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
@@ -200,7 +207,7 @@ export function CaseDetailPage({
       await api.cases.addTimeline(detail.legalCase.id, {
         title: tlTitle,
         description: tlDesc,
-        authorName: detail.legalCase.assignedLawyerName,
+        authorName: user?.fullName || detail.legalCase.assignedLawyerName,
         eventType: 'note'
       });
       setTlTitle('');
@@ -216,7 +223,12 @@ export function CaseDetailPage({
 
   const handleCreateHearing = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detail) return;
+    if (!detail || quickSaving) return;
+    if (!hearingCourt.trim() || !hearingDateTime.trim()) {
+      showToast('المحكمة وتاريخ الجلسة مطلوبان', 'error');
+      return;
+    }
+    setQuickSaving(true);
     try {
       await api.hearings.create({
         caseId: detail.legalCase.id,
@@ -232,12 +244,19 @@ export function CaseDetailPage({
       loadDetail();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'يرجى استكمال بيانات الجلسة', 'error');
+    } finally {
+      setQuickSaving(false);
     }
   };
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detail) return;
+    if (!detail || quickSaving) return;
+    if (!taskTitle.trim() || !taskAssignee.trim() || !taskDue.trim()) {
+      showToast('عنوان المهمة والمسؤول وتاريخ الاستحقاق مطلوبة', 'error');
+      return;
+    }
+    setQuickSaving(true);
     try {
       await api.tasks.create({
         title: taskTitle,
@@ -253,6 +272,8 @@ export function CaseDetailPage({
       loadDetail();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'يرجى استكمال بيانات المهمة', 'error');
+    } finally {
+      setQuickSaving(false);
     }
   };
 
@@ -278,18 +299,23 @@ export function CaseDetailPage({
 
   const handleCreateDoc = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detail) return;
+    if (!detail || quickSaving) return;
+    if (!docTitle.trim()) {
+      showToast('عنوان المستند مطلوب', 'error');
+      return;
+    }
+    setQuickSaving(true);
     try {
       await api.documents.create({
         title: docTitle,
         fileName: docFileName || `${docTitle.trim().replace(/\s+/g, '_')}.pdf`,
         fileType: docFileType,
-        docCategory,
+        docCategory: docCategory || terms.docCategories[0] || DOC_CATEGORIES[0],
         caseId: detail.legalCase.id,
         clientId: detail.legalCase.clientId,
         folderId: docFolderId || null,
         addedAt: todayInputDate(),
-        uploadedBy: detail.legalCase.assignedLawyerName,
+        uploadedBy: user?.fullName || detail.legalCase.assignedLawyerName,
         demoSummary: docSummary
       });
       setDocOpen(false);
@@ -300,6 +326,8 @@ export function CaseDetailPage({
       loadDetail();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'يرجى استكمال بيانات المستند', 'error');
+    } finally {
+      setQuickSaving(false);
     }
   };
 
@@ -387,7 +415,7 @@ export function CaseDetailPage({
         </div>
         <div className="card-body">
           <div className="form-grid">
-            <div><strong>رقم الفايل الورقي:</strong> <strong style={{ fontSize: '1.05rem', color: 'var(--color-navy-900)' }}>{legalCase.paperFileNumber || '—'}</strong></div>
+            <div><strong>رقم الفايل الورقي:</strong> <strong style={{ fontSize: '1.05rem', color: 'var(--color-ink-primary)' }}>{legalCase.paperFileNumber || '—'}</strong></div>
             <div><strong>نوع القضية:</strong> {legalCase.caseType}</div>
             <div><strong>درجة التقاضي:</strong> <span className="badge badge-navy">{legalCase.litigationDegree}</span></div>
             <div><strong>المحامي المسؤول:</strong> {legalCase.assignedLawyerName}</div>
@@ -764,7 +792,9 @@ export function CaseDetailPage({
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setHearingOpen(false)}>إلغاء</button>
-            <button type="submit" form="detail-hearing-form" className="btn btn-primary">حفظ الجلسة</button>
+            <button type="submit" form="detail-hearing-form" className="btn btn-primary" disabled={quickSaving}>
+              {quickSaving ? 'جارٍ الحفظ...' : 'حفظ الجلسة'}
+            </button>
           </>
         }
       >
@@ -792,7 +822,9 @@ export function CaseDetailPage({
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setTaskOpen(false)}>إلغاء</button>
-            <button type="submit" form="detail-task-form" className="btn btn-primary">حفظ المهمة</button>
+            <button type="submit" form="detail-task-form" className="btn btn-primary" disabled={quickSaving}>
+              {quickSaving ? 'جارٍ الحفظ...' : 'حفظ المهمة'}
+            </button>
           </>
         }
       >
@@ -827,7 +859,9 @@ export function CaseDetailPage({
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setDocOpen(false)}>إلغاء</button>
-            <button type="submit" form="detail-doc-form" className="btn btn-primary">أرشفة المستند</button>
+            <button type="submit" form="detail-doc-form" className="btn btn-primary" disabled={quickSaving}>
+              {quickSaving ? 'جارٍ الحفظ...' : 'أرشفة المستند'}
+            </button>
           </>
         }
       >

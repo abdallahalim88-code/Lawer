@@ -208,24 +208,67 @@ try {
   exeLocked = true;
 }
 
-console.log('[6/6] Creating clean zero-data copy (SanadSystem-Client-Ready) and zip archive...');
-fs.rmSync(readyCopyDir, { recursive: true, force: true });
-fs.cpSync(stagingDir, readyCopyDir, { recursive: true });
-execFileSync(
-  'powershell',
-  [
-    '-NoProfile',
-    '-Command',
-    `$ProgressPreference = 'SilentlyContinue'; Compress-Archive -Path '${stagingDir.replace(/'/g, "''")}\\*' -DestinationPath '${zipPath.replace(/'/g, "''")}' -Force`
-  ],
-  { stdio: 'inherit' }
-);
+console.log('[6/6] Creating clean zero-data copy (SanadSystem-Client-Ready), zip archive, and single-file Setup EXE...');
+try {
+  fs.rmSync(readyCopyDir, { recursive: true, force: true });
+  fs.cpSync(stagingDir, readyCopyDir, { recursive: true });
+} catch (err) {
+  console.warn(`      (warning: could not refresh ${readyCopyDir}: ${err instanceof Error ? err.message : String(err)})`);
+}
+
+let zipReady = false;
+try {
+  execFileSync(
+    'powershell',
+    [
+      '-NoProfile',
+      '-Command',
+      `$ProgressPreference = 'SilentlyContinue'; Compress-Archive -Path '${stagingDir.replace(/'/g, "''")}\\*' -DestinationPath '${zipPath.replace(/'/g, "''")}' -Force`
+    ],
+    { stdio: 'inherit' }
+  );
+  zipReady = fs.existsSync(zipPath);
+} catch (err) {
+  console.warn(`      (warning: could not create ${zipPath}: ${err instanceof Error ? err.message : String(err)})`);
+}
+
+const setupExePath = path.join(releaseRoot, 'SanadSystem-Setup.exe');
+const setupCs = path.join(rootDir, 'scripts', 'launcher', 'SanadSetupInstaller.cs');
+if (zipReady && fs.existsSync(setupCs)) {
+  const setupTempExe = path.join(releaseRoot, '.SanadSystem-Setup.tmp.exe');
+  try { fs.rmSync(setupTempExe, { force: true }); } catch {}
+  execFileSync(
+    cscExe,
+    [
+      '/nologo',
+      '/optimize+',
+      '/target:winexe',
+      `/win32icon:${icoPath}`,
+      `/out:${setupTempExe}`,
+      `/resource:${zipPath},SanadPayload.zip`,
+      '/reference:System.dll',
+      '/reference:System.Drawing.dll',
+      '/reference:System.Windows.Forms.dll',
+      '/reference:System.IO.Compression.dll',
+      '/reference:System.IO.Compression.FileSystem.dll',
+      setupCs
+    ],
+    { cwd: rootDir, stdio: 'inherit' }
+  );
+  try {
+    fs.copyFileSync(setupTempExe, setupExePath);
+  } finally {
+    try { fs.rmSync(setupTempExe, { force: true }); } catch {}
+  }
+}
+
 fs.rmSync(stagingDir, { recursive: true, force: true });
 
 console.log('\nDone! Client package ready at:');
 console.log(`  Folder (local data preserved): ${outDir}`);
 console.log(`  Zero-Data Ready Folder       : ${readyCopyDir}`);
 console.log(`  Zero-Data Client Archive     : ${zipPath}`);
+console.log(`  Commercial Setup Installer   : ${setupExePath}`);
 if (exeLocked) {
   console.log(
     '\n[ملاحظة] تم تحديث ملفات الواجهة والخادم وإضافة cloudflared.exe بنجاح داخل المجلد!\n' +

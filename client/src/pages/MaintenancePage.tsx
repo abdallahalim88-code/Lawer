@@ -22,6 +22,7 @@ import {
   USER_PERMISSION_KEYS,
   USER_PERMISSION_LABELS,
   USER_ROLE_LABELS,
+  type AppThemeId,
   type DbHealthReport,
   type DemoUser,
   type LicenseStatus,
@@ -34,6 +35,7 @@ import {
 } from '@shared/types';
 import { validateDemoUserInput, type DemoUserInput } from '@shared/validation';
 import { ApiError, api } from '../services/api';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { useLookupTerms } from '../contexts/LookupTermsContext';
 import { BackupListSection } from '../components/BackupListSection';
 import BrandingEditorSection from '../components/BrandingEditorSection';
@@ -45,6 +47,7 @@ interface MaintenancePageProps {
   branding: OfficeBranding;
   licenseStatus: LicenseStatus | null;
   onBrandingUpdated: (next: OfficeBranding) => void;
+  onPreviewTheme?: (themeId: AppThemeId) => void;
   onLicenseUpdated: (next: LicenseStatus) => void;
 }
 
@@ -98,6 +101,7 @@ export default function MaintenancePage({
   branding,
   licenseStatus,
   onBrandingUpdated,
+  onPreviewTheme,
   onLicenseUpdated
 }: MaintenancePageProps) {
   const [activeSection, setActiveSection] = useState<MaintenanceSectionTab>('all');
@@ -194,12 +198,10 @@ export default function MaintenancePage({
 
   async function handleCopyMachineId() {
     if (!licenseStatus?.machineId) return;
-    try {
-      await navigator.clipboard.writeText(licenseStatus.machineId);
+    const copied = await copyTextToClipboard(licenseStatus.machineId);
+    if (copied) {
       setCopiedMachineId(true);
       window.setTimeout(() => setCopiedMachineId(false), 2000);
-    } catch {
-      // ignore clipboard restriction
     }
   }
 
@@ -554,8 +556,8 @@ export default function MaintenancePage({
       </div>
 
       {/* Top Executive Summary Strip */}
-      <div className="stats-grid">
-        <div className="stat-card">
+      <div className="stats-grid-compact">
+        <div className="stat-card-compact">
           <span className="stat-label">كود الجهاز (Machine ID)</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <strong dir="ltr" style={{ fontSize: '0.98rem', fontFamily: 'monospace' }}>
@@ -573,7 +575,7 @@ export default function MaintenancePage({
             )}
           </div>
         </div>
-        <div className="stat-card">
+        <div className="stat-card-compact">
           <span className="stat-label">حالة الترخيص والباقة</span>
           <strong>
             {licenseStatus?.valid
@@ -581,13 +583,13 @@ export default function MaintenancePage({
               : 'غير مفعل / معلّق'}
           </strong>
         </div>
-        <div className="stat-card">
+        <div className="stat-card-compact">
           <span className="stat-label">حسابات المكتب المسجلة</span>
           <strong>
             {users.length} مستخدم ({activeUsersCount} نشط • {suspendedUsersCount} موقوف)
           </strong>
         </div>
-        <div className="stat-card">
+        <div className="stat-card-compact">
           <span className="stat-label">سلامة قاعدة البيانات</span>
           <strong>{health ? (health.integrityOk ? 'سليمة 100% (SQLite OK)' : 'تحتاج مراجعة') : 'جارٍ الفحص...'}</strong>
         </div>
@@ -806,20 +808,20 @@ export default function MaintenancePage({
               </span>
             </div>
             <div className="card-body">
-              <div className="stats-grid" style={{ marginBottom: 16 }}>
-                <div className="stat-card">
+              <div className="stats-grid-compact" style={{ marginBottom: 16 }}>
+                <div className="stat-card-compact">
                   <span className="stat-label">كود الجهاز الفريد (Machine ID)</span>
                   <strong dir="ltr" style={{ fontSize: '1.05rem', fontFamily: 'monospace' }}>
                     {licenseStatus?.machineId ?? '—'}
                   </strong>
                 </div>
-                <div className="stat-card">
+                <div className="stat-card-compact">
                   <span className="stat-label">الباقة / الحالة</span>
                   <strong>
                     {(licenseStatus?.plan || (licenseStatus?.valid ? 'PRO' : licenseStatus?.reason ?? 'unlicensed')).toUpperCase()}
                   </strong>
                 </div>
-                <div className="stat-card">
+                <div className="stat-card-compact">
                   <span className="stat-label">تاريخ الانتهاء</span>
                   <strong dir="ltr">
                     {licenseStatus?.expiresAt === '9999-12-31'
@@ -827,7 +829,7 @@ export default function MaintenancePage({
                       : (licenseStatus?.expiresAt ?? '—')}
                   </strong>
                 </div>
-                <div className="stat-card">
+                <div className="stat-card-compact">
                   <span className="stat-label">الأيام المتبقية</span>
                   <strong>
                     {licenseStatus?.daysRemaining === null || licenseStatus?.daysRemaining === undefined
@@ -894,7 +896,11 @@ export default function MaintenancePage({
               <h3 className="card-title">هوية المكتب التجارية (White-Label Branding)</h3>
             </div>
             <div className="card-body">
-              <BrandingEditorSection branding={branding} onBrandingUpdated={onBrandingUpdated} />
+              <BrandingEditorSection
+                branding={branding}
+                onBrandingUpdated={onBrandingUpdated}
+                onPreviewTheme={onPreviewTheme}
+              />
             </div>
           </section>
         </>
@@ -1361,7 +1367,11 @@ export default function MaintenancePage({
                   ...userForm,
                   role: nextRole,
                   permissions:
-                    nextRole === 'admin' ? { ...FULL_USER_PERMISSIONS } : { ...EMPTY_USER_PERMISSIONS }
+                    nextRole === 'admin'
+                      ? { ...FULL_USER_PERMISSIONS }
+                      : userForm.role === 'admin'
+                        ? { ...EMPTY_USER_PERMISSIONS }
+                        : userForm.permissions
                 });
               }}
             >

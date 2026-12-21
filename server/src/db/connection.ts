@@ -14,6 +14,10 @@ export function createDatabase(
   }
 
   const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA busy_timeout = 5000;');
+  if (dbPath !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL;');
+  }
   initializeSchema(db);
 
   if (options?.seed !== false) {

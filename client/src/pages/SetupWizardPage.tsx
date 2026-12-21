@@ -35,19 +35,26 @@ export default function SetupWizardPage({ onSetupCompleted }: SetupWizardPagePro
   function handleLogoUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 1_500_000) {
-      setServerError('حجم صورة الشعار كبير جداً (الحد الأقصى 1.5 ميجابايت)');
+    if (file.size > 650_000) {
+      setServerError('حجم صورة الشعار كبير جداً (الحد الأقصى 650 كيلوبايت)');
+      e.target.value = '';
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
+        if (reader.result.length > 900_000) {
+          setServerError('حجم صورة الشعار بعد الترميز يتجاوز الحد المسموح (650 كيلوبايت)');
+          e.target.value = '';
+          return;
+        }
         setServerError(null);
         setLogoDataUrl(reader.result);
       }
     };
     reader.onerror = () => {
       setServerError('تعذر قراءة ملف الصورة المختار');
+      e.target.value = '';
     };
     reader.readAsDataURL(file);
   }

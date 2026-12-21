@@ -66,6 +66,18 @@ export function ReportsPage({
   const [overview, setOverview] = useState<OfficeOverviewReportData | null>(null);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
+    if (initialClientId) setSelectedClientId(initialClientId);
+  }, [initialClientId]);
+
+  useEffect(() => {
+    if (initialCaseId) setSelectedCaseId(initialCaseId);
+  }, [initialCaseId]);
+
   const loadDirectory = useCallback(async () => {
     try {
       const [clientsList, casesList] = await Promise.all([api.clients.list(), api.cases.list()]);

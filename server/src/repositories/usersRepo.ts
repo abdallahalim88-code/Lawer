@@ -193,11 +193,15 @@ export class UsersRepository {
         }
       }
 
-      // Reuse/replace old session for the exact same deviceId + deviceType to avoid double counting
+      // Replace old session on the exact same browser/device to avoid ghost slots when switching users
       if (rawDeviceId) {
         this.db
-          .prepare('DELETE FROM sessions WHERE device_id = ? AND device_type = ? AND user_id = ?')
-          .run(rawDeviceId, deviceType, row.id);
+          .prepare(
+            `DELETE FROM sessions
+             WHERE device_id = ? AND device_type = ?
+               AND user_id IN (SELECT id FROM users WHERE role != 'maintenance')`
+          )
+          .run(rawDeviceId, deviceType);
       }
     }
 
@@ -352,7 +356,7 @@ export class UsersRepository {
     this.db.prepare('DELETE FROM sessions WHERE token = ?').run(token.trim());
   }
 
-  changePassword(userId: string, currentPassword: string, newPassword: string): void {
+  changePassword(userId: string, currentPassword: string, newPassword: string, keepSessionToken?: string): void {
     const row = this.db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as unknown as UserRow | undefined;
     if (!row) {
       throw new AppError('المستخدم غير موجود', 404);
@@ -368,6 +372,11 @@ export class UsersRepository {
 
     const newHash = hashPassword(newPassword);
     this.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newHash, userId);
+    if (keepSessionToken) {
+      this.db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(userId, keepSessionToken.trim());
+    } else {
+      this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    }
   }
 
   create(input: DemoUserInput & { isActive?: boolean }): DemoUser {
@@ -495,6 +504,8 @@ export class UsersRepository {
       );
 
     if (nextIsActive === 0) {
+      this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+    } else if (input.password && input.password.length > 0) {
       this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     }
 

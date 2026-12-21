@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { Copy, ExternalLink, Laptop, MessageCircle, QrCode, Smartphone, Wifi, Globe } from 'lucide-react';
 import type { SystemAccessInfo } from '@shared/types';
 import { api } from '../services/api';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { Modal } from './Modal';
 import { useToast } from './ToastProvider';
 
@@ -63,7 +64,9 @@ export function MobileQrModal({ open, onClose }: MobileQrModalProps) {
       : '';
 
   const onlineBaseUrl = (info?.tunnelUrl || currentOriginOnline || '').replace(/\/+$/, '');
-  const lanBaseUrl = (info?.lanUrl || '').replace(/\/+$/, '');
+  const rawLanBaseUrl = (info?.lanUrl || '').replace(/\/+$/, '');
+  const isLoopbackLan = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(rawLanBaseUrl);
+  const lanBaseUrl = isLoopbackLan ? '' : rawLanBaseUrl;
   const onlineFullUrl = onlineBaseUrl ? `${onlineBaseUrl}${targetPath}` : '';
   const lanFullUrl = lanBaseUrl ? `${lanBaseUrl}${targetPath}` : '';
 
@@ -101,10 +104,10 @@ export function MobileQrModal({ open, onClose }: MobileQrModalProps) {
   }, [open, onlineFullUrl, lanFullUrl]);
 
   const copyLink = async (url: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
+    const ok = await copyTextToClipboard(url);
+    if (ok) {
       showToast(`تم نسخ ${label}`);
-    } catch {
+    } else {
       showToast('تعذر النسخ التلقائي — يمكنك تحديد الرابط ونسخه يدوياً', 'error');
     }
   };

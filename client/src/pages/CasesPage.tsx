@@ -135,6 +135,7 @@ export function CasesPage({
 
   const [rollOpen, setRollOpen] = useState(false);
   const [rollHearings, setRollHearings] = useState<Hearing[]>([]);
+  const [rollCases, setRollCases] = useState<LegalCase[]>([]);
   const [loadingRoll, setLoadingRoll] = useState(false);
 
   const [printCaseOpen, setPrintCaseOpen] = useState(false);
@@ -194,8 +195,9 @@ export function CasesPage({
     setRollOpen(true);
     setLoadingRoll(true);
     try {
-      const list = await api.hearings.list();
+      const [list, allCases] = await Promise.all([api.hearings.list(), api.cases.list()]);
       setRollHearings(list);
+      setRollCases(allCases);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'تعذر تحميل الجلسات لطباعة الرول', 'error');
     } finally {
@@ -946,7 +948,7 @@ export function CasesPage({
                   padding: '8px 12px',
                   borderRadius: 'var(--radius-sm)',
                   border: '1px solid var(--color-border)',
-                  background: '#ffffff',
+                  background: 'var(--color-surface)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -1004,7 +1006,7 @@ export function CasesPage({
         open={rollOpen}
         onClose={() => setRollOpen(false)}
         branding={branding}
-        cases={cases}
+        cases={rollCases.length > 0 ? rollCases : cases}
         hearings={rollHearings}
         loading={loadingRoll}
       />

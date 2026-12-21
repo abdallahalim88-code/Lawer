@@ -75,7 +75,7 @@ const TRIAL_QUOTA_SPECS: Record<
     unitLabel: `${TRIAL_PLAN_LIMITS.adminWorks} أعمال إدارية`
   },
   users: {
-    query: 'SELECT COUNT(*) AS count FROM users WHERE COALESCE(is_hidden, 0) = 0',
+    query: "SELECT COUNT(*) AS count FROM users WHERE COALESCE(is_hidden, 0) = 0 AND is_active = 1 AND role != 'maintenance'",
     limit: TRIAL_PLAN_LIMITS.users,
     unitLabel: 'مستخدم واحد فقط'
   }
@@ -195,7 +195,12 @@ function parseSessionTokenFromHeaders(req: http.IncomingMessage): string {
       if (idx > 0) {
         const key = part.slice(0, idx).trim();
         if (key === SESSION_COOKIE_NAME) {
-          return decodeURIComponent(part.slice(idx + 1).trim());
+          const rawVal = part.slice(idx + 1).trim();
+          try {
+            return decodeURIComponent(rawVal);
+          } catch {
+            return rawVal;
+          }
         }
       }
     }
@@ -311,8 +316,42 @@ function tryServeStatic(res: http.ServerResponse, staticDir: string, pathname: s
         ? 'public, max-age=31536000, immutable'
         : 'public, max-age=3600';
   res.writeHead(200, { 'Content-Type': contentType, 'Cache-Control': cacheControl });
-  fs.createReadStream(fullPath).pipe(res);
+  const stream = fs.createReadStream(fullPath);
+  stream.on('error', () => {
+    if (!res.headersSent) {
+      sendJson(res, 500, { error: 'تعذر قراءة الملف المطلوب' });
+    } else {
+      res.end();
+    }
+  });
+  stream.pipe(res);
   return true;
+}
+
+const LOGIN_WINDOW_MS = 5 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 20;
+const loginFailures = new Map<string, number[]>();
+
+function isLoginRateLimited(key: string): boolean {
+  const now = Date.now();
+  const list = (loginFailures.get(key) ?? []).filter((ts) => now - ts < LOGIN_WINDOW_MS);
+  if (list.length === 0) {
+    loginFailures.delete(key);
+    return false;
+  }
+  loginFailures.set(key, list);
+  return list.length >= LOGIN_MAX_FAILURES;
+}
+
+function recordLoginFailure(key: string): void {
+  const now = Date.now();
+  const list = (loginFailures.get(key) ?? []).filter((ts) => now - ts < LOGIN_WINDOW_MS);
+  list.push(now);
+  loginFailures.set(key, list);
+}
+
+function clearLoginFailures(key: string): void {
+  loginFailures.delete(key);
 }
 
 export function createApiRouter(
@@ -387,7 +426,15 @@ export function createApiRouter(
             }
           };
         }
-        const result = settingsRepo.completeInitialSetup(body as never);
+        const detected = detectDeviceInfo(context.userAgent);
+        const bodyDeviceId = typeof body.deviceId === 'string' ? body.deviceId.trim() : '';
+        const result = settingsRepo.completeInitialSetup(body as never, {
+          deviceType: detected.deviceType,
+          deviceLabel: detected.deviceLabel,
+          deviceId: context.deviceId?.trim() || bodyDeviceId || undefined,
+          maxDesktopDevices: lic.maxDesktopDevices ?? null,
+          maxMobileDevices: lic.maxMobileDevices ?? null
+        });
         return {
           statusCode: 200,
           data: { ok: true, branding: result.branding, user: result.user, token: result.token },
@@ -399,21 +446,33 @@ export function createApiRouter(
       if (method === 'POST' && pathname === '/api/auth/login') {
         const username = typeof body.username === 'string' ? body.username : '';
         const password = typeof body.password === 'string' ? body.password : '';
+        const rateKey = username.trim().toLowerCase() || '__empty__';
+        if (isLoginRateLimited(rateKey)) {
+          throw new AppError('تم تجاوز عدد محاولات الدخول الخاطئة. يرجى الانتظار بضع دقائق ثم المحاولة مجدداً.', 429);
+        }
         const lic = settingsRepo.getLicenseStatus();
         const detected = detectDeviceInfo(context.userAgent);
         const bodyDeviceId = typeof body.deviceId === 'string' ? body.deviceId.trim() : '';
-        const result = usersRepo.authenticate(username, password, {
-          deviceType: detected.deviceType,
-          deviceLabel: detected.deviceLabel,
-          deviceId: context.deviceId?.trim() || bodyDeviceId || undefined,
-          maxDesktopDevices: lic.valid ? (lic.maxDesktopDevices ?? null) : null,
-          maxMobileDevices: lic.valid ? (lic.maxMobileDevices ?? null) : null
-        });
-        return {
-          statusCode: 200,
-          data: { authenticated: true, user: result.user, token: result.token },
-          cookies: [buildSessionCookie(result.token, context.isHttps)]
-        };
+        try {
+          const result = usersRepo.authenticate(username, password, {
+            deviceType: detected.deviceType,
+            deviceLabel: detected.deviceLabel,
+            deviceId: context.deviceId?.trim() || bodyDeviceId || undefined,
+            maxDesktopDevices: lic.valid ? (lic.maxDesktopDevices ?? null) : null,
+            maxMobileDevices: lic.valid ? (lic.maxMobileDevices ?? null) : null
+          });
+          clearLoginFailures(rateKey);
+          return {
+            statusCode: 200,
+            data: { authenticated: true, user: result.user, token: result.token },
+            cookies: [buildSessionCookie(result.token, context.isHttps)]
+          };
+        } catch (err) {
+          if (err instanceof AppError && err.statusCode === 401) {
+            recordLoginFailure(rateKey);
+          }
+          throw err;
+        }
       }
 
       if (method === 'GET' && pathname === '/api/auth/me') {
@@ -549,7 +608,7 @@ export function createApiRouter(
       if (method === 'POST' && pathname === '/api/auth/change-password') {
         const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
         const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
-        usersRepo.changePassword(currentUser.id, currentPassword, newPassword);
+        usersRepo.changePassword(currentUser.id, currentPassword, newPassword, context.sessionToken);
         return { statusCode: 200, data: { ok: true, message: 'تم تحديث كلمة المرور بنجاح' } };
       }
 
@@ -1241,8 +1300,10 @@ export function createApiRouter(
             throw new AppError('إدارة المستخدمين مخصصة لمدير المكتب أو مهندس الصيانة فقط', 403);
           }
           if (currentUser.role !== 'maintenance') {
-            enforceTrialQuota(db, licenseStatus, 'users');
             if (body.isActive !== false) {
+              if (licenseStatus.maxUsers === null || licenseStatus.maxUsers === undefined) {
+                enforceTrialQuota(db, licenseStatus, 'users');
+              }
               enforceMaxUsersQuota(db, licenseStatus);
             }
           }
@@ -1258,7 +1319,8 @@ export function createApiRouter(
           if (currentUser.role !== 'admin' && !byMaintenance) {
             throw new AppError('إدارة المستخدمين مخصصة لمدير المكتب أو مهندس الصيانة فقط', 403);
           }
-          if (!byMaintenance && body.isActive !== false) {
+          const existingTarget = usersRepo.getById(id);
+          if (!byMaintenance && existingTarget && !existingTarget.isActive && body.isActive !== false) {
             enforceMaxUsersQuota(db, licenseStatus, id);
           }
           return { statusCode: 200, data: usersRepo.update(id, body as never, { byMaintenance }) };
@@ -1295,11 +1357,10 @@ export function createAppServer(
   });
 
   return http.createServer(async (req, res) => {
-    const method = req.method ?? 'GET';
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    const pathname = url.pathname;
-
     try {
+      const method = req.method ?? 'GET';
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const pathname = url.pathname;
       if (!pathname.startsWith('/api')) {
         if (options?.staticDir && tryServeStatic(res, options.staticDir, pathname)) {
           return;

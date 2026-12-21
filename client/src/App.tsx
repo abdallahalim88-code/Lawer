@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Component, useCallback, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import {
   APP_THEMES,
   DEFAULT_OFFICE_BRANDING,
@@ -34,6 +34,52 @@ import { SettingsUsersPage } from './pages/SettingsUsersPage';
 import SetupWizardPage from './pages/SetupWizardPage';
 import { TasksPage } from './pages/TasksPage';
 import { api, setLicenseRequiredHandler, setUnauthorizedHandler } from './services/api';
+
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'حدث خطأ غير متوقع في الواجهة' };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Sanad UI ErrorBoundary:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="login-page" dir="rtl">
+          <div className="login-card" style={{ textAlign: 'center', padding: 36, maxWidth: 480 }}>
+            <h2 style={{ marginTop: 0 }}>تعذر عرض هذه الصفحة</h2>
+            <p style={{ color: 'var(--color-ink-secondary)', marginBottom: 20 }}>
+              {this.state.message}
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => window.location.assign('/')}
+            >
+              إعادة تحميل النظام
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function getCurrentLocation(): { pathname: string; searchParams: URLSearchParams } {
   return {
@@ -93,7 +139,16 @@ export function AppContent() {
       if (lic) {
         setLicenseStatus(lic);
       } else {
-        setLicenseStatus((prev) => (prev ? { ...prev, valid: false, reason: 'expired' } : prev));
+        setLicenseStatus((prev) => {
+          if (prev) return { ...prev, valid: false, reason: 'expired' };
+          void api.license
+            .status()
+            .then((fresh) => setLicenseStatus(fresh))
+            .catch(() => {
+              // ignore refresh failure
+            });
+          return prev;
+        });
       }
     });
     return () => {
@@ -284,7 +339,7 @@ export function AppContent() {
       );
     }
     if (pathname.startsWith('/cases/')) {
-      const caseId = decodeURIComponent(pathname.slice('/cases/'.length));
+      const caseId = safeDecodeURIComponent(pathname.slice('/cases/'.length));
       return <CaseDetailPage caseId={caseId} branding={branding} onNavigate={navigate} />;
     }
     if (pathname === '/poa') {
@@ -346,7 +401,7 @@ export function AppContent() {
           currentUser={currentUser}
           branding={branding}
           onBrandingUpdated={handleBrandingUpdated}
-          onSelectTheme={handleSelectTheme}
+          onPreviewTheme={setActiveThemeId}
           onUserUpdated={(updated) => setCurrentUser(updated)}
           onNavigate={navigate}
         />
@@ -359,6 +414,7 @@ export function AppContent() {
           branding={branding}
           licenseStatus={licenseStatus}
           onBrandingUpdated={handleBrandingUpdated}
+          onPreviewTheme={setActiveThemeId}
           onLicenseUpdated={setLicenseStatus}
         />
       );
@@ -388,8 +444,10 @@ export function AppContent() {
 
 export default function App() {
   return (
-    <ToastProvider>
-      <AppContent />
-    </ToastProvider>
+    <ErrorBoundary>
+      <ToastProvider>
+        <AppContent />
+      </ToastProvider>
+    </ErrorBoundary>
   );
 }

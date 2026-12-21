@@ -276,7 +276,7 @@ export function TasksPage({ onNavigate }: { onNavigate: (path: string) => void }
               </thead>
               <tbody>
                 {tasks.map((t) => (
-                  <tr key={t.id} style={t.isOverdue ? { background: '#fff9f9' } : undefined}>
+                  <tr key={t.id} style={t.isOverdue ? { background: 'var(--color-danger-bg)' } : undefined}>
                     <td>
                       <button
                         type="button"

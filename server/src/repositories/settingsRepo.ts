@@ -120,7 +120,16 @@ export class SettingsRepository {
     return this.getBranding();
   }
 
-  completeInitialSetup(input: FirstTimeSetupInput): {
+  completeInitialSetup(
+    input: FirstTimeSetupInput,
+    deviceOptions?: {
+      deviceType?: 'desktop' | 'mobile';
+      deviceId?: string;
+      deviceLabel?: string;
+      maxDesktopDevices?: number | null;
+      maxMobileDevices?: number | null;
+    }
+  ): {
     branding: OfficeBranding;
     user: DemoUser;
     token: string;
@@ -165,13 +174,29 @@ export class SettingsRepository {
         .prepare("SELECT id FROM users WHERE role = 'admin' AND COALESCE(is_hidden, 0) = 0 ORDER BY created_at ASC LIMIT 1")
         .get() as { id: string } | undefined;
 
-      const targetId = primaryAdmin?.id || 'usr_1';
+      let targetId = primaryAdmin?.id || 'usr_1';
+      if (!primaryAdmin) {
+        const idTaken = this.db.prepare('SELECT id FROM users WHERE id = ?').get(targetId);
+        if (idTaken) {
+          targetId = `usr_${crypto.randomUUID().slice(0, 8)}`;
+        }
+      }
+
       const dupUsername = this.db
         .prepare('SELECT id FROM users WHERE lower(username) = lower(?) AND id != ?')
         .get(adminUsername, targetId) as { id: string } | undefined;
       if (dupUsername) {
         throw new AppError('اسم المستخدم المختار مسجل بالفعل لحساب آخر', 409, {
           adminUsername: 'اسم المستخدم غير متاح'
+        });
+      }
+
+      const dupEmail = this.db
+        .prepare('SELECT id FROM users WHERE lower(email) = lower(?) AND id != ?')
+        .get(adminEmail, targetId) as { id: string } | undefined;
+      if (dupEmail) {
+        throw new AppError('البريد الإلكتروني المختار مسجل بالفعل لحساب آخر', 409, {
+          adminEmail: 'البريد الإلكتروني غير متاح'
         });
       }
 
@@ -188,9 +213,9 @@ export class SettingsRepository {
           .prepare(
             `INSERT INTO users (
               id, username, password_hash, full_name, email, phone, role, specialty, is_active, is_hidden, created_at
-            ) VALUES ('usr_1', ?, ?, ?, ?, ?, 'admin', 'مدير المكتب', 1, 0, ?)`
+            ) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'مدير المكتب', 1, 0, ?)`
           )
-          .run(adminUsername, adminPasswordHash, adminFullName, adminEmail, input.phone?.trim() ?? '', updatedAt);
+          .run(targetId, adminUsername, adminPasswordHash, adminFullName, adminEmail, input.phone?.trim() ?? '', updatedAt);
       }
 
       this.db.exec('COMMIT;');
@@ -204,7 +229,7 @@ export class SettingsRepository {
     }
 
     const usersRepo = new UsersRepository(this.db);
-    const auth = usersRepo.authenticate(adminUsername, input.adminPassword);
+    const auth = usersRepo.authenticate(adminUsername, input.adminPassword, deviceOptions);
 
     return {
       branding: this.getBranding(),
@@ -238,15 +263,21 @@ export class SettingsRepository {
       .prepare("SELECT license_key FROM office_settings WHERE id = 'default'")
       .get() as { license_key?: string } | undefined;
     const base = verifyLicenseKey(row?.license_key ?? '', { referenceDate });
-    if (!base.valid) {
-      return base;
-    }
 
     const nowMs = (referenceDate ?? new Date()).getTime();
     const rawHwm = this.getMeta('license_clock_hwm');
     const hwmMs = verifyClockHwm(base.machineId, rawHwm);
-    const TEN_MINUTES_MS = 10 * 60 * 1000;
+    const rawLease = this.getMeta('license_lease_token');
+    const lease = verifyLeaseToken(rawLease, base.machineId);
 
+    // Allow remote lease renewal even if the original offline serial date expired (signature & machineId already verified)
+    const canEvaluateLeaseOnExpiredBase =
+      !base.valid && base.reason === 'expired' && Boolean(base.onlineCheckUrl) && Boolean(lease);
+    if (!base.valid && !canEvaluateLeaseOnExpiredBase) {
+      return base;
+    }
+
+    const TEN_MINUTES_MS = 10 * 60 * 1000;
     if (hwmMs !== null && nowMs < hwmMs - TEN_MINUTES_MS) {
       return {
         ...base,
@@ -266,11 +297,10 @@ export class SettingsRepository {
     }
 
     const effectiveNowMs = hwmMs !== null ? Math.max(nowMs, hwmMs) : nowMs;
-    const rawLease = this.getMeta('license_lease_token');
-    const lease = verifyLeaseToken(rawLease, base.machineId);
-
     let merged: LicenseStatus = {
       ...base,
+      valid: true,
+      reason: 'valid',
       lastVerifiedAt: lease?.v ?? null
     };
 
@@ -305,19 +335,23 @@ export class SettingsRepository {
       }
 
       // Check lease expiry date override
-      if (lease.e && lease.e !== '9999-12-31' && /^\d{4}-\d{2}-\d{2}$/.test(lease.e)) {
+      if (lease.e === '9999-12-31') {
+        merged.daysRemaining = null;
+      } else if (lease.e && /^\d{4}-\d{2}-\d{2}$/.test(lease.e)) {
         const todayStr = new Date(effectiveNowMs).toISOString().slice(0, 10);
         const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
         const expiryMs = Date.parse(`${lease.e}T00:00:00Z`);
-        const daysRem = Math.round((expiryMs - todayMs) / 86400000);
-        merged.daysRemaining = daysRem;
-        if (daysRem < 0) {
-          return {
-            ...merged,
-            valid: false,
-            reason: 'expired',
-            daysRemaining: daysRem
-          };
+        if (!Number.isNaN(expiryMs)) {
+          const daysRem = Math.round((expiryMs - todayMs) / 86400000);
+          merged.daysRemaining = daysRem;
+          if (daysRem < 0) {
+            return {
+              ...merged,
+              valid: false,
+              reason: 'expired',
+              daysRemaining: daysRem
+            };
+          }
         }
       }
     }
@@ -329,11 +363,21 @@ export class SettingsRepository {
       if (lease) {
         deadlineMs = Date.parse(lease.u);
       } else {
-        const activatedRaw = this.getMeta('license_activated_at');
-        const activatedMs = activatedRaw && !Number.isNaN(Date.parse(activatedRaw)) ? Date.parse(activatedRaw) : nowMs;
+        let activatedRaw = this.getMeta('license_activated_at');
+        if (!activatedRaw || Number.isNaN(Date.parse(activatedRaw))) {
+          activatedRaw = new Date(effectiveNowMs).toISOString();
+          if (!referenceDate) {
+            try {
+              this.setMeta('license_activated_at', activatedRaw);
+            } catch {
+              // ignore transient write error
+            }
+          }
+        }
+        const activatedMs = Date.parse(activatedRaw);
         deadlineMs =
           maxOfflineDays === 0
-            ? activatedMs + 15 * 60 * 1000
+            ? activatedMs + 20 * 60 * 1000
             : activatedMs + maxOfflineDays * 86400000;
       }
 
@@ -354,20 +398,39 @@ export class SettingsRepository {
   }
 
   activateLicense(serialKey: string, referenceDate?: Date): LicenseStatus {
-    const cleaned = (serialKey || '').trim();
+    const cleaned = (serialKey || '').replace(/\s+/g, '');
     if (!cleaned) {
       throw new AppError('يرجى إدخال مفتاح الترخيص (Serial Key)', 400, {
         serialKey: 'مفتاح الترخيص مطلوب'
       });
     }
 
-    const status = verifyLicenseKey(cleaned, { referenceDate });
+    const baseNowMs = (referenceDate ?? new Date()).getTime();
+    const probe = verifyLicenseKey(cleaned, { referenceDate });
+    if (probe.reason === 'machine_mismatch') {
+      throw new AppError('مفتاح الترخيص غير مطابق لكود هذا الجهاز (Machine ID)', 400, {
+        serialKey: 'مفتاح الترخيص مرتبط بجهاز مختلف'
+      });
+    }
+    if (probe.reason === 'invalid') {
+      throw new AppError('مفتاح الترخيص غير صالح أو تم العبث به', 400, {
+        serialKey: 'مفتاح الترخيص غير صالح'
+      });
+    }
+
+    const existingHwm = verifyClockHwm(probe.machineId, this.getMeta('license_clock_hwm'));
+    const TEN_MINUTES_MS = 10 * 60 * 1000;
+    if (existingHwm !== null && baseNowMs < existingHwm - TEN_MINUTES_MS) {
+      throw new AppError(
+        'تم رصد إرجاع ساعة الجهاز للوراء. يرجى ضبط تاريخ ووقت الجهاز بشكل صحيح قبل التفعيل.',
+        400,
+        { serialKey: 'الساعة غير مضبوطة' }
+      );
+    }
+
+    const effectiveDate = new Date(Math.max(baseNowMs, existingHwm ?? baseNowMs));
+    const status = verifyLicenseKey(cleaned, { referenceDate: effectiveDate });
     if (!status.valid) {
-      if (status.reason === 'machine_mismatch') {
-        throw new AppError('مفتاح الترخيص غير مطابق لكود هذا الجهاز (Machine ID)', 400, {
-          serialKey: 'مفتاح الترخيص مرتبط بجهاز مختلف'
-        });
-      }
       if (status.reason === 'expired') {
         throw new AppError(`انتهت صلاحية مفتاح الترخيص بتاريخ ${status.expiresAt}`, 400, {
           serialKey: 'انتهت صلاحية هذا المفتاح'
@@ -378,15 +441,24 @@ export class SettingsRepository {
       });
     }
 
-    const nowMs = (referenceDate ?? new Date()).getTime();
     ensureDefaultOfficeSettings(this.db);
+    const prevKeyRow = this.db
+      .prepare("SELECT license_key FROM office_settings WHERE id = 'default'")
+      .get() as { license_key?: string } | undefined;
+    const isSameKey = (prevKeyRow?.license_key ?? '').replace(/\s+/g, '') === cleaned;
+
     this.db
       .prepare("UPDATE office_settings SET license_key = ?, updated_at = ? WHERE id = 'default'")
-      .run(cleaned.replace(/\s+/g, ''), todayIsoDate());
+      .run(cleaned, todayIsoDate());
 
-    this.setMeta('license_activated_at', new Date(nowMs).toISOString());
-    this.deleteMeta('license_lease_token');
-    this.setMeta('license_clock_hwm', signClockHwm(status.machineId, nowMs));
+    // Never allow re-pasting the same key to wipe remote suspension lease or reset offline grace timer
+    if (!isSameKey) {
+      this.setMeta('license_activated_at', effectiveDate.toISOString());
+      this.deleteMeta('license_lease_token');
+    }
+    if (existingHwm === null || baseNowMs > existingHwm) {
+      this.setMeta('license_clock_hwm', signClockHwm(status.machineId, baseNowMs));
+    }
 
     return this.getLicenseStatus(referenceDate);
   }
@@ -396,7 +468,8 @@ export class SettingsRepository {
       .prepare("SELECT license_key FROM office_settings WHERE id = 'default'")
       .get() as { license_key?: string } | undefined;
     const base = verifyLicenseKey(row?.license_key ?? '');
-    if (!base.valid || !base.onlineCheckUrl) {
+    const canSync = (base.valid || base.reason === 'expired') && Boolean(base.onlineCheckUrl);
+    if (!canSync || !base.onlineCheckUrl) {
       return {
         synced: false,
         status: this.getLicenseStatus(),
@@ -439,9 +512,9 @@ export class SettingsRepository {
       }
 
       this.setMeta('license_lease_token', data.leaseToken.trim());
+      // Authoritatively sync clock HWM to vendor-signed timestamp (allows recovery from accidental clock jump)
       const serverTimeMs = Date.parse(verifiedLease.v);
-      const localHwm = verifyClockHwm(base.machineId, this.getMeta('license_clock_hwm'));
-      if (!Number.isNaN(serverTimeMs) && (localHwm === null || serverTimeMs > localHwm)) {
+      if (!Number.isNaN(serverTimeMs)) {
         this.setMeta('license_clock_hwm', signClockHwm(base.machineId, serverTimeMs));
       }
 
@@ -518,7 +591,7 @@ export class SettingsRepository {
   restoreDatabaseFromBase64(
     base64Input: string,
     activeSessionToken?: string
-  ): { ok: boolean; message: string; tableCounts: Record<string, number> } {
+  ): { ok: boolean; message: string; tableCounts: Record<string, number>; health: DbHealthReport } {
     if (!base64Input || typeof base64Input !== 'string') {
       throw new AppError('لم يتم إرفاق ملف النسخة الاحتياطية', 400);
     }
@@ -560,14 +633,26 @@ export class SettingsRepository {
       const currentLicenseRow = this.db
         .prepare("SELECT license_key FROM office_settings WHERE id = 'default'")
         .get() as { license_key?: string } | undefined;
-      const currentValidLicenseKey =
-        currentLicenseRow?.license_key && verifyLicenseKey(currentLicenseRow.license_key).valid
-          ? currentLicenseRow.license_key
-          : '';
+      const currentLicenseCheck = verifyLicenseKey(currentLicenseRow?.license_key ?? '');
+      const currentValidLicenseKey = currentLicenseCheck.valid ? (currentLicenseRow?.license_key ?? '') : '';
+
+      const savedHwm = this.getMeta('license_clock_hwm');
+      const savedActivatedAt = this.getMeta('license_activated_at');
+      const savedLeaseToken = this.getMeta('license_lease_token');
 
       const currentSession = activeSessionToken
         ? (this.db.prepare('SELECT * FROM sessions WHERE token = ?').get(activeSessionToken) as
-            | { token: string; user_id: string; created_at: string; expires_at: string }
+            | {
+                token: string;
+                session_id: string;
+                user_id: string;
+                device_type: string;
+                device_id: string;
+                device_label: string;
+                created_at: string;
+                last_seen_at: string;
+                expires_at: string;
+              }
             | undefined)
         : undefined;
 
@@ -606,6 +691,8 @@ export class SettingsRepository {
         for (const tbl of [...copyOrder].reverse()) {
           this.db.exec(`DELETE FROM main.${tbl};`);
         }
+        // Always wipe pre-restore sessions to avoid orphan FK violations or cross-tenant session reuse
+        this.db.exec('DELETE FROM main.sessions;');
 
         for (const tbl of copyOrder) {
           if (!srcTables.has(tbl)) continue;
@@ -639,7 +726,7 @@ export class SettingsRepository {
         this.db.exec('PRAGMA foreign_keys = ON;');
       }
 
-      // Guarantee hidden maintenance user, default branding, lookup terms, active license on new PC, and active session survive restore
+      // Guarantee hidden maintenance user, default branding, lookup terms, license security state, and active session survive restore
       ensureDefaultOfficeSettings(this.db);
       ensureHiddenMaintenanceUser(this.db);
       ensureDefaultLookupTerms(this.db);
@@ -652,21 +739,41 @@ export class SettingsRepository {
             .prepare("UPDATE office_settings SET license_key = ? WHERE id = 'default'")
             .run(currentValidLicenseKey);
         }
+        if (savedActivatedAt) this.setMeta('license_activated_at', savedActivatedAt);
+        if (savedLeaseToken) this.setMeta('license_lease_token', savedLeaseToken);
+      }
+      // Always retain the higher clock high-water mark to prevent restore-based clock rollback
+      const restoredHwmMs = verifyClockHwm(currentLicenseCheck.machineId, this.getMeta('license_clock_hwm'));
+      const savedHwmMs = verifyClockHwm(currentLicenseCheck.machineId, savedHwm);
+      if (savedHwmMs !== null && (restoredHwmMs === null || savedHwmMs > restoredHwmMs)) {
+        this.setMeta('license_clock_hwm', savedHwm);
       }
       if (currentSession) {
         this.db
           .prepare(
-            `INSERT OR IGNORE INTO sessions (token, user_id, created_at, expires_at)
-             VALUES (?, ?, ?, ?)`
+            `INSERT OR IGNORE INTO sessions (
+              token, session_id, user_id, device_type, device_id, device_label, created_at, last_seen_at, expires_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
-          .run(currentSession.token, currentSession.user_id, currentSession.created_at, currentSession.expires_at);
+          .run(
+            currentSession.token,
+            currentSession.session_id || `sid_${crypto.randomUUID().slice(0, 12)}`,
+            currentSession.user_id,
+            currentSession.device_type || 'desktop',
+            currentSession.device_id || '',
+            currentSession.device_label || 'جهاز كمبيوتر',
+            currentSession.created_at,
+            currentSession.last_seen_at || currentSession.created_at,
+            currentSession.expires_at
+          );
       }
 
       const health = this.checkDatabaseIntegrity();
       return {
         ok: true,
         message: 'تم استيراد النسخة الاحتياطية واستعادتها بنجاح',
-        tableCounts: health.tableCounts
+        tableCounts: health.tableCounts,
+        health
       };
     } finally {
       if (fs.existsSync(tempFile)) {

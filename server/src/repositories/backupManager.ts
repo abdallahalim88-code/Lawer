@@ -75,7 +75,18 @@ export class BackupManager {
     }
 
     const targetPath = path.join(this.backupDir, filename);
-    this.db.prepare('VACUUM INTO ?').run(targetPath);
+    const tmpPath = `${targetPath}.${crypto.randomUUID().slice(0, 6)}.tmp`;
+    try {
+      this.db.prepare('VACUUM INTO ?').run(tmpPath);
+      fs.renameSync(tmpPath, targetPath);
+    } catch (err) {
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore cleanup failure
+      }
+      throw err;
+    }
 
     if (kind === 'auto') {
       this.pruneAutoBackups();

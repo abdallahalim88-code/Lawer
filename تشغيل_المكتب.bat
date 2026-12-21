@@ -33,8 +33,17 @@ powershell -NoProfile -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.
 if %errorlevel%==0 goto open_browser
 set /a TRIES+=1
 if %TRIES% GEQ 25 goto open_browser
+if %TRIES% GEQ 25 goto server_failed
 timeout /t 1 /nobreak >nul
 goto wait_server
+
+:server_failed
+echo.
+echo [ERROR] Sanad System server failed to start on port 3001 within 25 seconds.
+echo Please check the minimized server window for error details and try again.
+echo.
+pause
+exit /b 1
 
 :open_browser
 echo [2/3] Opening browser at local URL: http://127.0.0.1:3001
