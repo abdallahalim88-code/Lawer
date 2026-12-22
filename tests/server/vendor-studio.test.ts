@@ -38,6 +38,12 @@ describe('Sanad Vendor Studio (Private Owner Dashboard)', () => {
       assert.ok(htmlRes.html?.includes('rel="manifest" href="/manifest.webmanifest"'));
       assert.ok(htmlRes.html?.includes('vendor-bottom-nav'));
       assert.ok(htmlRes.html?.includes('btn-install-vendor'));
+      assert.ok(htmlRes.html?.includes('vendor-sidebar'));
+      assert.ok(htmlRes.html?.includes('id="tab-dashboard"'));
+      assert.ok(htmlRes.html?.includes('data-jump-tab="keygen"'));
+      assert.ok(htmlRes.html?.includes('id="sub-page-next"'));
+      assert.ok(htmlRes.html?.includes('id="btn-export-subs"'));
+      assert.ok(htmlRes.html?.includes('href="/icon.svg"'));
       for (const themeId of [
         'obsidian-dark',
         'classic-navy',

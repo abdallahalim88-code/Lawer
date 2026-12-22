@@ -185,7 +185,7 @@ export function renderVendorStudioHtml(): string {
     }
     button, input, select, textarea { font-family: inherit; font-size: 0.92rem; }
     .hidden { display: none !important; }
-    .wrap { max-width: 1240px; margin: 0 auto; padding: 16px; }
+    .wrap { max-width: 1600px; margin: 0 auto; padding: 16px; }
     .vendor-shell { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; min-height: calc(100vh - 32px); }
     .vendor-sidebar {
       position: sticky;
@@ -228,6 +228,7 @@ export function renderVendorStudioHtml(): string {
     .sidebar-user strong { display:block; font-size:.78rem; }
     .sidebar-user small { color:var(--muted); font-size:.68rem; }
     .vendor-main { min-width: 0; }
+    .tabs { display:none; }
     .login-shell {
       min-height: 100vh;
       display: flex;
@@ -499,6 +500,8 @@ export function renderVendorStudioHtml(): string {
       border-radius: 8px;
     }
     .table-wrap { overflow-x: auto; }
+    .table-toolbar { display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 10px; }
+    .table-pagination { display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;color:var(--muted);font-size:.8rem; }
     table { width: 100%; border-collapse: collapse; font-size: 0.84rem; min-width: 720px; }
     th, td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: start; vertical-align: middle; }
     th { color: var(--muted); font-weight: 700; background: var(--th-bg); }
@@ -592,6 +595,7 @@ export function renderVendorStudioHtml(): string {
       .action-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .card { padding: 14px; }
       .topbar { padding: 12px; }
+      .table-pagination { position:sticky;bottom:64px;background:var(--surface);padding:10px;border-radius:10px;border:1px solid var(--border); }
       .vendor-bottom-nav {
         position: fixed;
         bottom: 0;
@@ -669,12 +673,12 @@ export function renderVendorStudioHtml(): string {
           <div><strong>Sanad Studio</strong><small>لوحة المالك</small></div>
         </div>
         <nav class="sidebar-nav">
-          <button type="button" class="sidebar-btn tab-btn active" data-tab="dashboard">▦ <span>نظرة عامة</span></button>
-          <button type="button" class="sidebar-btn tab-btn" data-tab="keygen">⌁ <span>توليد الترخيص</span></button>
-          <button type="button" class="sidebar-btn tab-btn" data-tab="subscribers">◉ <span>المشتركون</span></button>
-          <button type="button" class="sidebar-btn tab-btn" data-tab="verify">✓ <span>فحص السيريال</span></button>
-          <button type="button" class="sidebar-btn tab-btn" data-tab="core">⚙ <span>إعدادات النظام</span></button>
-          <button type="button" class="sidebar-btn tab-btn" data-tab="security">◈ <span>الأمان والحساب</span></button>
+          <button type="button" class="sidebar-btn tab-btn active" data-tab="dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg><span>نظرة عامة</span></button>
+          <button type="button" class="sidebar-btn tab-btn" data-tab="keygen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9 2 2-2 2 2 2-3 3-2-2-3 3"/></svg><span>توليد الترخيص</span></button>
+          <button type="button" class="sidebar-btn tab-btn" data-tab="subscribers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5.2a3.5 3.5 0 0 1 0 6.6M18 14a5.5 5.5 0 0 1 3.5 5"/></svg><span>المشتركون</span></button>
+          <button type="button" class="sidebar-btn tab-btn" data-tab="verify"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 20 6v5c0 5-3.4 8.2-8 10-4.6-1.8-8-5-8-10V6l8-3Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></svg><span>فحص السيريال</span></button>
+          <button type="button" class="sidebar-btn tab-btn" data-tab="core"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 6h4"/></svg><span>إعدادات النظام</span></button>
+          <button type="button" class="sidebar-btn tab-btn" data-tab="security"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg><span>الأمان والحساب</span></button>
         </nav>
         <div class="sidebar-footer">
           <div class="sidebar-user"><div class="sidebar-user-avatar">س</div><div><strong id="owner-name-label">المالك</strong><small>حساب مدير النظام</small></div></div>
@@ -745,7 +749,7 @@ export function renderVendorStudioHtml(): string {
           <div class="health-row"><span>القاعدة المحلية</span><strong id="health-db" class="b-active">متصلة</strong></div>
           <div class="health-row"><span>الوصول من الموبايل</span><strong id="health-mobile">جاهز</strong></div>
           <div class="health-row"><span>اشتراكات تحتاج متابعة</span><strong id="health-expiring">0</strong></div>
-          <div class="health-row"><span>تراخيص أصدرت خلال هذه الجلسة</span><strong id="health-issued">0</strong></div>
+          <div class="health-row"><span>إجمالي التراخيص الصادرة</span><strong id="health-issued">0</strong></div>
         </div>
       </div>
     </section>
@@ -877,7 +881,21 @@ export function renderVendorStudioHtml(): string {
             <option value="suspended">موقوف</option>
             <option value="expired">منتهي</option>
           </select>
+          <select id="sub-plan-filter" aria-label="تصفية حسب الباقة" style="background:var(--bg);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 10px;">
+            <option value="all">كل الباقات</option>
+            <option value="PRO">PRO</option>
+            <option value="TRIAL">TRIAL</option>
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-export-subs">تصدير CSV</button>
         </div>
+      </div>
+      <div class="table-toolbar">
+        <span id="sub-results-label">—</span>
+        <label>عدد الصفوف
+          <select id="sub-page-size" style="margin-inline-start:6px;background:var(--bg);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:5px 8px;">
+            <option value="10">10</option><option value="25">25</option><option value="50">50</option>
+          </select>
+        </label>
       </div>
       <div class="table-wrap">
         <table>
@@ -897,6 +915,13 @@ export function renderVendorStudioHtml(): string {
             <tr><td colspan="8" style="text-align:center;color:var(--muted);">جارٍ تحميل المشتركين...</td></tr>
           </tbody>
         </table>
+      </div>
+      <div class="table-pagination">
+        <span id="sub-page-label">صفحة 1 من 1</span>
+        <div class="row-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="sub-page-prev">السابق</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="sub-page-next">التالي</button>
+        </div>
       </div>
     </section>
 
@@ -1148,7 +1173,9 @@ export function renderVendorStudioHtml(): string {
       lastGenerated: null,
       coreThemeId: 'classic-navy',
       buildPollTimer: null,
-      refreshReqId: 0
+      refreshReqId: 0,
+      subscriberPage: 1,
+      subscriberPageSize: 10
     };
 
     function toast(msg) {
@@ -1251,7 +1278,8 @@ export function renderVendorStudioHtml(): string {
           api('/api/vendor/overview'),
           api('/api/vendor/subscribers?' + new URLSearchParams({
             search: $('sub-search').value.trim(),
-            status: $('sub-status-filter').value
+            status: $('sub-status-filter').value,
+            plan: $('sub-plan-filter').value
           }).toString())
         ]);
         if (reqId !== state.refreshReqId) return;
@@ -1298,12 +1326,23 @@ export function renderVendorStudioHtml(): string {
 
     function renderSubscribers() {
       const tb = $('sub-tbody');
+      const pageSize = state.subscriberPageSize;
+      const totalPages = Math.max(1, Math.ceil(state.subscribers.length / pageSize));
+      state.subscriberPage = Math.min(state.subscriberPage, totalPages);
+      const start = (state.subscriberPage - 1) * pageSize;
+      const pageItems = state.subscribers.slice(start, start + pageSize);
+      $('sub-results-label').textContent = state.subscribers.length
+        ? 'عرض ' + (start + 1) + '–' + Math.min(start + pageSize, state.subscribers.length) + ' من ' + state.subscribers.length + ' مشترك'
+        : 'لا توجد نتائج';
+      $('sub-page-label').textContent = 'صفحة ' + state.subscriberPage + ' من ' + totalPages;
+      $('sub-page-prev').disabled = state.subscriberPage <= 1;
+      $('sub-page-next').disabled = state.subscriberPage >= totalPages;
       if (!state.subscribers.length) {
         tb.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px;">لا يوجد مشتركون مطابقون حالياً. قم بتوليد أول سيريال من تبويب (توليد السيريال).</td></tr>';
         return;
       }
       const statusLabels = { active: 'نشط', trial: 'تجريبي', suspended: 'موقوف', expired: 'منتهي' };
-      tb.innerHTML = state.subscribers.map((s) => {
+      tb.innerHTML = pageItems.map((s) => {
         const exp = s.expiresAt === '9999-12-31' ? 'مدى الحياة' : s.expiresAt;
         const rem = s.daysRemaining === null ? '' : (s.daysRemaining < 0 ? ' (منتهي)' : ' (' + s.daysRemaining + ' يوم)');
         const toggleLabel = s.status === 'suspended' ? 'تفعيل' : 'إيقاف';
@@ -1349,6 +1388,41 @@ export function renderVendorStudioHtml(): string {
             '<button class="btn btn-danger btn-sm" data-act="del" data-id="' + escapeHtml(s.id) + '">حذف</button>' +
           '</div></td></tr>';
       }).join('');
+    }
+
+    function exportSubscribersCsv() {
+      const columns = [
+        ['اسم المكتب', 'officeName'],
+        ['اسم المسؤول', 'contactName'],
+        ['الهاتف', 'phone'],
+        ['البريد الإلكتروني', 'email'],
+        ['معرف الجهاز', 'machineId'],
+        ['الباقة', 'plan'],
+        ['الحالة', 'status'],
+        ['تاريخ الانتهاء', 'expiresAt'],
+        ['المبلغ المدفوع', 'pricePaid'],
+        ['العملة', 'currency'],
+        ['آخر اتصال', 'lastCheckinAt']
+      ];
+      const escapeCsv = (value) => {
+        let text = String(value ?? '');
+        if (/^[\s]*[=+\-@]/.test(text)) text = "'" + text;
+        return '"' + text.replace(/"/g, '""') + '"';
+      };
+      const csv = [
+        columns.map(([label]) => escapeCsv(label)).join(','),
+        ...state.subscribers.map((subscriber) =>
+          columns.map(([, key]) => escapeCsv(subscriber[key])).join(',')
+        )
+      ].join('\\r\\n');
+      const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'sanad-subscribers-' + new Date().toISOString().slice(0, 10) + '.csv';
+      link.click();
+      URL.revokeObjectURL(url);
+      toast('تم تصدير قائمة المشتركين الحالية إلى CSV');
     }
 
     function renderCoreThemes() {
@@ -1601,9 +1675,35 @@ export function renderVendorStudioHtml(): string {
     let subSearchTimer = null;
     $('sub-search').addEventListener('input', () => {
       clearTimeout(subSearchTimer);
+      state.subscriberPage = 1;
       subSearchTimer = setTimeout(refreshAll, 220);
     });
-    $('sub-status-filter').addEventListener('change', refreshAll);
+    $('sub-status-filter').addEventListener('change', () => {
+      state.subscriberPage = 1;
+      refreshAll();
+    });
+    $('sub-plan-filter').addEventListener('change', () => {
+      state.subscriberPage = 1;
+      refreshAll();
+    });
+    $('sub-page-size').addEventListener('change', () => {
+      state.subscriberPageSize = Number($('sub-page-size').value);
+      state.subscriberPage = 1;
+      renderSubscribers();
+    });
+    $('sub-page-prev').addEventListener('click', () => {
+      if (state.subscriberPage > 1) {
+        state.subscriberPage -= 1;
+        renderSubscribers();
+      }
+    });
+    $('sub-page-next').addEventListener('click', () => {
+      if (state.subscriberPage < Math.ceil(state.subscribers.length / state.subscriberPageSize)) {
+        state.subscriberPage += 1;
+        renderSubscribers();
+      }
+    });
+    $('btn-export-subs').addEventListener('click', exportSubscribersCsv);
 
     $('sub-tbody').addEventListener('click', async (e) => {
       const btn = e.target.closest('button[data-act]');
