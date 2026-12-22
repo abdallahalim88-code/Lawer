@@ -432,6 +432,7 @@ export function createVendorServer(
           theme_color: '#08101c',
           background_color: '#08101c',
           icons: [
+            { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' },
             { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
             { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
           ]
@@ -476,6 +477,19 @@ self.addEventListener('fetch', (e) => {
           'Cache-Control': 'no-cache'
         });
         res.end(sw);
+        return;
+      }
+
+      if (method === 'GET' && reqUrl.pathname === '/icon.svg') {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+          <rect width="128" height="128" rx="28" fill="#09111f"/>
+          <path d="M64 12L104 27V58C104 85 88 103 64 114C40 103 24 85 24 58V27L64 12Z" fill="#101827" stroke="#F1D58A" stroke-width="5"/>
+          <path d="M64 27V96M40 36H88M32 46L46 74H38C34 66 32 56 32 46ZM96 46L82 74H90C94 66 96 56 96 46Z" fill="none" stroke="#F1D58A" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="64" cy="30" r="5" fill="#F1D58A"/>
+          <path d="M40 74H52M76 74H88" stroke="#F1D58A" stroke-width="5" stroke-linecap="round"/>
+        </svg>`;
+        res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
+        res.end(svg);
         return;
       }
 

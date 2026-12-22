@@ -12,6 +12,7 @@ export function renderVendorStudioHtml(): string {
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <link rel="icon" type="image/png" href="/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <title>لوحة المطور ومالك النظام | Sanad Vendor Studio</title>
   <style>
     :root, :root[data-theme="obsidian-dark"] {
@@ -185,6 +186,48 @@ export function renderVendorStudioHtml(): string {
     button, input, select, textarea { font-family: inherit; font-size: 0.92rem; }
     .hidden { display: none !important; }
     .wrap { max-width: 1240px; margin: 0 auto; padding: 16px; }
+    .vendor-shell { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; min-height: calc(100vh - 32px); }
+    .vendor-sidebar {
+      position: sticky;
+      top: 16px;
+      align-self: start;
+      height: calc(100vh - 32px);
+      background: linear-gradient(180deg, var(--surface) 0%, color-mix(in srgb, var(--surface) 82%, var(--bg) 18%) 100%);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px 10px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+    }
+    .sidebar-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; border-bottom: 1px solid var(--border); }
+    .sidebar-brand strong { display: block; font-size: 0.92rem; }
+    .sidebar-brand small { display: block; color: var(--muted); font-size: 0.72rem; margin-top: 2px; }
+    .sidebar-nav { display: flex; flex-direction: column; gap: 5px; padding-top: 12px; }
+    .sidebar-btn {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      cursor: pointer;
+      font-weight: 700;
+      text-align: start;
+      transition: 0.15s ease;
+    }
+    .sidebar-btn svg { width: 18px; height: 18px; flex: 0 0 18px; }
+    .sidebar-btn:hover { color: var(--ink); background: var(--surface-2); }
+    .sidebar-btn.active { color: var(--gold); background: var(--gold-dim); box-shadow: inset 3px 0 0 var(--gold); }
+    .sidebar-footer { margin-top: auto; border-top: 1px solid var(--border); padding: 12px 8px 2px; }
+    .sidebar-user { display: flex; align-items: center; gap: 8px; }
+    .sidebar-user-avatar { width: 34px; height: 34px; border-radius: 10px; display:grid; place-items:center; background:var(--gold-dim); color:var(--gold); font-weight:900; }
+    .sidebar-user strong { display:block; font-size:.78rem; }
+    .sidebar-user small { color:var(--muted); font-size:.68rem; }
+    .vendor-main { min-width: 0; }
     .login-shell {
       min-height: 100vh;
       display: flex;
@@ -207,15 +250,17 @@ export function renderVendorStudioHtml(): string {
       height: 62px;
       margin: 0 auto 12px;
       border-radius: 16px;
-      background: linear-gradient(135deg, #d4a84f, #8f6722);
+      background: linear-gradient(145deg, #f1d58a 0%, #c99a43 48%, #8a601d 100%);
       color: #0b1424;
       display: flex;
       align-items: center;
       justify-content: center;
       font-weight: 900;
       font-size: 1.5rem;
-      box-shadow: 0 8px 20px rgba(212, 168, 79, 0.28);
+      box-shadow: 0 10px 26px rgba(212, 168, 79, 0.32), inset 0 1px 0 rgba(255,255,255,.5);
+      overflow: hidden;
     }
+    .brand-shield svg { width: 72%; height: 72%; filter: drop-shadow(0 2px 2px rgba(0,0,0,.16)); }
     .login-card h1 { margin: 0 0 6px; font-size: 1.25rem; }
     .login-card p { margin: 0 0 20px; color: var(--muted); font-size: 0.86rem; }
     .topbar {
@@ -282,6 +327,34 @@ export function renderVendorStudioHtml(): string {
     .kpi-card.green strong { color: var(--success); }
     .kpi-card.warn strong { color: var(--warn); }
     .kpi-card.red strong { color: var(--danger); }
+    .dashboard-head { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; margin-bottom:14px; }
+    .dashboard-card { background:transparent; border:0; padding:0; margin-bottom:14px; }
+    .dashboard-head h2 { margin:0; font-size:1.28rem; }
+    .dashboard-head p { margin:4px 0 0; color:var(--muted); font-size:.82rem; }
+    .dashboard-grid { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(280px,.8fr); gap:12px; }
+    .insight-card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:16px; box-shadow:var(--shadow); }
+    .insight-card h3 { margin:0 0 12px; font-size:.92rem; }
+    .action-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+    .action-card {
+      border:1px solid var(--border);
+      background:linear-gradient(145deg,var(--surface),var(--surface-2));
+      border-radius:14px;
+      padding:14px;
+      color:var(--ink);
+      text-align:start;
+      cursor:pointer;
+      min-height:112px;
+      display:flex;
+      flex-direction:column;
+      justify-content:space-between;
+    }
+    .action-card:hover { border-color:var(--gold); transform:translateY(-1px); }
+    .action-card-icon { width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:var(--gold-dim);color:var(--gold);font-size:1.05rem; }
+    .action-card strong { font-size:.86rem; }
+    .action-card span { color:var(--muted);font-size:.72rem;margin-top:4px; }
+    .health-row { display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);font-size:.82rem; }
+    .health-row:last-child { border-bottom:0; }
+    .health-row strong { font-size:.9rem; }
     .tabs {
       display: flex;
       gap: 8px;
@@ -306,6 +379,18 @@ export function renderVendorStudioHtml(): string {
       border-color: var(--gold);
       color: var(--gold);
     }
+    .sidebar-btn.tab-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 10px 12px;
+      border-radius: 10px;
+      box-shadow: none;
+      width: 100%;
+      text-align: start;
+    }
+    .sidebar-btn.tab-btn:hover { border-color: transparent; background: var(--surface-2); color: var(--ink); }
+    .sidebar-btn.tab-btn.active { background: var(--gold-dim); border:0; color:var(--gold); box-shadow: inset 3px 0 0 var(--gold); }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -501,6 +586,10 @@ export function renderVendorStudioHtml(): string {
     .vendor-bottom-nav { display: none; }
     @media (max-width: 720px) {
       .wrap { padding: 10px 10px 84px; }
+      .vendor-shell { display:block; min-height:auto; }
+      .vendor-sidebar { display:none; }
+      .dashboard-grid { grid-template-columns:1fr; }
+      .action-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .card { padding: 14px; }
       .topbar { padding: 12px; }
       .vendor-bottom-nav {
@@ -510,7 +599,7 @@ export function renderVendorStudioHtml(): string {
         right: 0;
         z-index: 150;
         display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-template-columns: repeat(6, minmax(0, 1fr));
         background: var(--surface);
         border-top: 1px solid var(--border-strong);
         box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.16);
@@ -542,7 +631,14 @@ export function renderVendorStudioHtml(): string {
 <body>
   <div id="login-view" class="login-shell">
     <form class="login-card" id="login-form">
-      <div class="brand-shield">س</div>
+      <div class="brand-shield" aria-label="شعار سند">
+        <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M32 8L52 15V29C52 42 44 51 32 56C20 51 12 42 12 29V15L32 8Z" fill="#111827" opacity=".96"/>
+          <path d="M32 15V49M20 20H44M16 24L23 38H18C16 34 16 29 16 24ZM48 24L41 38H46C48 34 48 29 48 24Z" stroke="#F7D98B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="32" cy="17" r="2.5" fill="#F7D98B"/>
+          <path d="M20 38H26M38 38H44" stroke="#F7D98B" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+      </div>
       <h1>لوحة المطور ومالك النظام</h1>
       <p>Sanad Vendor Studio — أداة خاصة منفصلة لتوليد السيريال وإدارة المشتركين والتحكم من الموبايل والكمبيوتر</p>
       <div id="login-error" class="alert alert-err hidden"></div>
@@ -559,12 +655,37 @@ export function renderVendorStudioHtml(): string {
   </div>
 
   <div id="app-view" class="wrap hidden">
+    <div class="vendor-shell">
+      <aside class="vendor-sidebar" aria-label="القائمة الرئيسية">
+        <div class="sidebar-brand">
+          <div class="brand-shield" style="width:42px;height:42px;margin:0;border-radius:12px;">
+            <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <path d="M32 8L52 15V29C52 42 44 51 32 56C20 51 12 42 12 29V15L32 8Z" fill="#111827" opacity=".96"/>
+              <path d="M32 15V49M20 20H44M16 24L23 38H18C16 34 16 29 16 24ZM48 24L41 38H46C48 34 48 29 48 24Z" stroke="#F7D98B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="32" cy="17" r="2.5" fill="#F7D98B"/>
+              <path d="M20 38H26M38 38H44" stroke="#F7D98B" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div><strong>Sanad Studio</strong><small>لوحة المالك</small></div>
+        </div>
+        <nav class="sidebar-nav">
+          <button type="button" class="sidebar-btn tab-btn active" data-tab="dashboard">▦ <span>نظرة عامة</span></button>
+          <button type="button" class="sidebar-btn tab-btn" data-tab="keygen">⌁ <span>توليد الترخيص</span></button>
+          <button type="button" class="sidebar-btn tab-btn" data-tab="subscribers">◉ <span>المشتركون</span></button>
+          <button type="button" class="sidebar-btn tab-btn" data-tab="verify">✓ <span>فحص السيريال</span></button>
+          <button type="button" class="sidebar-btn tab-btn" data-tab="core">⚙ <span>إعدادات النظام</span></button>
+          <button type="button" class="sidebar-btn tab-btn" data-tab="security">◈ <span>الأمان والحساب</span></button>
+        </nav>
+        <div class="sidebar-footer">
+          <div class="sidebar-user"><div class="sidebar-user-avatar">س</div><div><strong id="owner-name-label">المالك</strong><small>حساب مدير النظام</small></div></div>
+        </div>
+      </aside>
+      <main class="vendor-main">
     <header class="topbar">
       <div class="topbar-brand">
-        <div class="brand-shield" style="width:42px;height:42px;font-size:1.15rem;margin:0;border-radius:12px;">س</div>
         <div>
-          <h1>Sanad Vendor Studio — لوحة المبرمج والمالك</h1>
-          <small id="owner-name-label">م. عبدالله علي محمد</small>
+          <h1>لوحة المالك والتنفيذ</h1>
+          <small>Sanad Vendor Studio</small>
         </div>
       </div>
       <div class="row-actions">
@@ -605,8 +726,33 @@ export function renderVendorStudioHtml(): string {
       <div class="kpi-card gold"><span>إجمالي التراخيص / الإيراد</span><strong id="st-revenue">0</strong></div>
     </div>
 
-    <nav class="tabs" role="tablist">
-      <button type="button" class="tab-btn active" data-tab="keygen">🔑 توليد السيريال وتفعيل اشتراك</button>
+    <section id="tab-dashboard" class="dashboard-card">
+      <div class="dashboard-head">
+        <div><h2>نظرة عامة اليوم</h2><p>ملخص سريع لحالة الاشتراكات والتراخيص وإتاحة التشغيل</p></div>
+        <button type="button" class="btn btn-secondary btn-sm" data-jump-tab="subscribers">عرض كل المشتركين</button>
+      </div>
+      <div class="dashboard-grid">
+        <div class="insight-card">
+          <h3>إجراءات سريعة</h3>
+          <div class="action-grid">
+            <button type="button" class="action-card" data-jump-tab="keygen"><span class="action-card-icon">⌁</span><div><strong>توليد ترخيص جديد</strong><span>عميل واحد + باقة مخصصة</span></div></button>
+            <button type="button" class="action-card" data-jump-tab="subscribers"><span class="action-card-icon">◉</span><div><strong>متابعة المشتركين</strong><span>بحث وتجديد وتعطيل</span></div></button>
+            <button type="button" class="action-card" data-jump-tab="verify"><span class="action-card-icon">✓</span><div><strong>فحص مفتاح التفعيل</strong><span>التحقق من التوقيع والمدة</span></div></button>
+          </div>
+        </div>
+        <div class="insight-card">
+          <h3>حالة النظام</h3>
+          <div class="health-row"><span>القاعدة المحلية</span><strong id="health-db" class="b-active">متصلة</strong></div>
+          <div class="health-row"><span>الوصول من الموبايل</span><strong id="health-mobile">جاهز</strong></div>
+          <div class="health-row"><span>اشتراكات تحتاج متابعة</span><strong id="health-expiring">0</strong></div>
+          <div class="health-row"><span>تراخيص أصدرت خلال هذه الجلسة</span><strong id="health-issued">0</strong></div>
+        </div>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="أقسام لوحة المطور">
+      <button type="button" class="tab-btn active" data-tab="dashboard">▦ نظرة عامة</button>
+      <button type="button" class="tab-btn" data-tab="keygen">🔑 توليد السيريال وتفعيل اشتراك</button>
       <button type="button" class="tab-btn" data-tab="subscribers">👥 سجل المشتركين والاشتراكات</button>
       <button type="button" class="tab-btn" data-tab="verify">🛡️ فحص سيريال</button>
       <button type="button" class="tab-btn" data-tab="core">⚙️ أساس النظام والثيم وبناء النسخة</button>
@@ -614,7 +760,7 @@ export function renderVendorStudioHtml(): string {
     </nav>
 
     <!-- Tab 1: Keygen -->
-    <section id="tab-keygen" class="card">
+    <section id="tab-keygen" class="card hidden">
       <div class="card-header">
         <h2>توليد مفتاح ترخيص (Serial Key) وتسجيل المشترك</h2>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-use-local-mid">قراءة كود هذا الجهاز تلقائياً</button>
@@ -890,6 +1036,8 @@ export function renderVendorStudioHtml(): string {
         </div>
       </form>
     </section>
+      </main>
+    </div>
   </div>
 
   <!-- Edit Subscriber Modal -->
@@ -951,7 +1099,8 @@ export function renderVendorStudioHtml(): string {
 
   <!-- Mobile Bottom Navigation Bar -->
   <nav id="vendor-bottom-nav" class="vendor-bottom-nav hidden" aria-label="تنقل لوحة المطور للموبايل">
-    <button type="button" class="vendor-bottom-btn active" data-tab="keygen"><span class="ico">🔑</span><span>السيريال</span></button>
+    <button type="button" class="vendor-bottom-btn active" data-tab="dashboard"><span class="ico">▦</span><span>الرئيسية</span></button>
+    <button type="button" class="vendor-bottom-btn" data-tab="keygen"><span class="ico">🔑</span><span>السيريال</span></button>
     <button type="button" class="vendor-bottom-btn" data-tab="subscribers"><span class="ico">👥</span><span>المشتركين</span></button>
     <button type="button" class="vendor-bottom-btn" data-tab="verify"><span class="ico">🛡️</span><span>فحص</span></button>
     <button type="button" class="vendor-bottom-btn" data-tab="core"><span class="ico">⚙️</span><span>النظام</span></button>
@@ -1115,6 +1264,9 @@ export function renderVendorStudioHtml(): string {
         $('st-expiring').textContent = ov.stats.expiringSoonSubscribers;
         $('st-inactive').textContent = ov.stats.suspendedSubscribers + ov.stats.expiredSubscribers;
         $('st-revenue').textContent = ov.stats.totalLicensesIssued + ' / ' + ov.stats.totalRevenue.toLocaleString('ar-EG') + ' ج.م';
+        if ($('health-expiring')) $('health-expiring').textContent = ov.stats.expiringSoonSubscribers + ov.stats.expiredSubscribers;
+        if ($('health-issued')) $('health-issued').textContent = ov.stats.totalLicensesIssued;
+        if ($('health-mobile')) $('health-mobile').textContent = ov.tunnelUrl ? 'متصل أونلاين' : 'شبكة داخلية';
         $('lan-url-chip').textContent = ov.lanUrl;
         if (ov.tunnelUrl) {
           $('tunnel-url-chip').textContent = ov.tunnelUrl;
@@ -1302,7 +1454,14 @@ export function renderVendorStudioHtml(): string {
       document.querySelectorAll('.tab-btn, .vendor-bottom-btn').forEach((b) => {
         b.classList.toggle('active', b.dataset.tab === tab);
       });
-      ['keygen', 'subscribers', 'verify', 'core', 'security'].forEach((t) => {
+      const kpis = $('kpi-grid');
+      if (kpis) kpis.classList.toggle('hidden', tab !== 'dashboard');
+      ['dashboard', 'keygen', 'subscribers', 'verify', 'core', 'security'].forEach((t) => {
+        if (t === 'dashboard') {
+          const el = $('tab-dashboard');
+          if (el) el.classList.toggle('hidden', t !== tab);
+          return;
+        }
         $('tab-' + t).classList.toggle('hidden', t !== tab);
       });
       if (tab === 'core') {
@@ -1315,6 +1474,9 @@ export function renderVendorStudioHtml(): string {
 
     document.querySelectorAll('.tab-btn, .vendor-bottom-btn').forEach((btn) => {
       btn.addEventListener('click', () => switchVendorTab(btn.dataset.tab));
+    });
+    document.querySelectorAll('[data-jump-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => switchVendorTab(btn.dataset.jumpTab));
     });
 
     $('vendor-theme-select').addEventListener('change', (e) => {
