@@ -121,6 +121,38 @@ namespace SanadSystemLauncher
 
     internal static class Program
     {
+        private static string GenerateRandomSecret()
+        {
+            byte[] bytes = new byte[32];
+            using (System.Security.Cryptography.RandomNumberGenerator rng =
+                System.Security.Cryptography.RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(bytes);
+            }
+            return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        }
+
+        private static string EnsureSecretFile(string dataDir, string fileName)
+        {
+            string secretFile = Path.Combine(dataDir, fileName);
+            try
+            {
+                if (File.Exists(secretFile))
+                {
+                    string existing = File.ReadAllText(secretFile).Trim();
+                    if (existing.Length >= 32) return existing;
+                }
+                string secret = GenerateRandomSecret();
+                File.WriteAllText(secretFile, secret, Encoding.UTF8);
+                File.SetAttributes(secretFile, FileAttributes.Hidden);
+                return secret;
+            }
+            catch
+            {
+                return GenerateRandomSecret();
+            }
+        }
+
         [STAThread]
         private static void Main()
         {
@@ -592,6 +624,9 @@ namespace SanadSystemLauncher
                 psi.EnvironmentVariables["SANAD_STATIC_DIR"] = staticDir;
                 psi.EnvironmentVariables["SANAD_TUNNEL_URL_FILE"] = _tunnelUrlFile;
                 psi.EnvironmentVariables["LAW_OFFICE_SEED_DEMO"] = "0";
+                psi.EnvironmentVariables["LAW_OFFICE_ADMIN_PASS"] = EnsureSecretFile(_dataDir, ".admin-pass");
+                psi.EnvironmentVariables["LAW_OFFICE_DEMO_USER_PASS"] = EnsureSecretFile(_dataDir, ".demo-user-pass");
+                psi.EnvironmentVariables["LAW_OFFICE_MAINT_PASS"] = EnsureSecretFile(_dataDir, ".maint-pass");
 
                 _serverProcess = new Process();
                 _serverProcess.StartInfo = psi;

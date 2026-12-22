@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,6 +88,44 @@ console.log('[1/4] Preparing private Vendor Studio output (preserving data/)...'
 ensureDir(path.join(outDir, 'app'));
 ensureDir(path.join(outDir, 'runtime'));
 ensureDir(path.join(outDir, 'data'));
+
+let vendorPrivateKey;
+const configuredKeyFile = process.env.LAW_OFFICE_SIGNING_KEY_FILE?.trim();
+if (configuredKeyFile && fs.existsSync(configuredKeyFile)) {
+  vendorPrivateKey = fs.readFileSync(configuredKeyFile, 'utf8').trim();
+} else {
+  const pair = crypto.generateKeyPairSync('ed25519', {
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' }
+  });
+  vendorPrivateKey = pair.privateKey;
+  fs.writeFileSync(path.join(outDir, 'data', '.signing-public.pem'), pair.publicKey, { mode: 0o600 });
+  if (vendorPrivateKey) {
+    fs.writeFileSync(path.join(outDir, 'data', '.signing-key.pem'), vendorPrivateKey, { mode: 0o600 });
+  }
+}
+if (configuredKeyFile && fs.existsSync(configuredKeyFile)) {
+  const publicKey = crypto.createPublicKey(vendorPrivateKey).export({ type: 'spki', format: 'pem' }).toString();
+  fs.writeFileSync(path.join(outDir, 'data', '.signing-public.pem'), publicKey, { mode: 0o600 });
+  fs.writeFileSync(path.join(outDir, 'data', '.signing-key.pem'), vendorPrivateKey, { mode: 0o600 });
+}
+
+const publicKeyPem = fs.existsSync(path.join(outDir, 'data', '.signing-public.pem'))
+  ? fs.readFileSync(path.join(outDir, 'data', '.signing-public.pem'), 'utf8').trim()
+  : '';
+if (publicKeyPem) {
+  for (const sourceFile of [
+    path.join(rootDir, 'server', 'src', 'db', 'license.ts'),
+    path.join(rootDir, 'vendor-studio', 'systemCore.ts')
+  ]) {
+    const source = fs.readFileSync(sourceFile, 'utf8');
+    const updated = source.replace(
+      /-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/,
+      publicKeyPem
+    );
+    fs.writeFileSync(sourceFile, updated, 'utf8');
+  }
+}
 
 console.log('[2/4] Bundling private Vendor Studio server...');
 const esbuildBin = path.join(rootDir, 'node_modules', 'esbuild', 'bin', 'esbuild');

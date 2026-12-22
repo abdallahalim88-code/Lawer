@@ -115,6 +115,72 @@ namespace SanadVendorLauncher
 
     internal static class Program
     {
+        private static string GenerateRandomSecret()
+        {
+            byte[] bytes = new byte[32];
+            using (System.Security.Cryptography.RandomNumberGenerator rng =
+                System.Security.Cryptography.RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(bytes);
+            }
+            return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        }
+
+        private static string EnsureSecretFile(string dataDir, string fileName)
+        {
+            string secretFile = Path.Combine(dataDir, fileName);
+            try
+            {
+                if (File.Exists(secretFile))
+                {
+                    string existing = File.ReadAllText(secretFile).Trim();
+                    if (existing.Length >= 32) return existing;
+                }
+                string secret = GenerateRandomSecret();
+                File.WriteAllText(secretFile, secret, Encoding.UTF8);
+                File.SetAttributes(secretFile, FileAttributes.Hidden);
+                return secret;
+            }
+            catch
+            {
+                return GenerateRandomSecret();
+            }
+        }
+
+        private static void EnsureSigningKey(string nodeExe, string dataDir, out string privateKeyFile, out string publicKey)
+        {
+            privateKeyFile = Path.Combine(dataDir, ".signing-key.pem");
+            string publicKeyFile = Path.Combine(dataDir, ".signing-public.pem");
+            publicKey = "";
+            try
+            {
+                if (File.Exists(privateKeyFile) && File.Exists(publicKeyFile))
+                {
+                    publicKey = File.ReadAllText(publicKeyFile, Encoding.UTF8).Trim();
+                    if (publicKey.IndexOf("BEGIN PUBLIC KEY") >= 0) return;
+                }
+                string script =
+                    "const c=require('node:crypto'),f=require('node:fs');" +
+                    "const k=c.generateKeyPairSync('ed25519',{privateKeyEncoding:{type:'pkcs8',format:'pem'},publicKeyEncoding:{type:'spki',format:'pem'}});" +
+                    "f.writeFileSync(process.argv[1],k.privateKey,{mode:0o600});" +
+                    "f.writeFileSync(process.argv[2],k.publicKey,{mode:0o600});";
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = nodeExe,
+                    Arguments = "-e \"" + script.Replace("\"", "\\\"") + "\" \"" +
+                        privateKeyFile.Replace("\\", "\\\\") + "\" \"" +
+                        publicKeyFile.Replace("\\", "\\\\") + "\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                }).WaitForExit();
+                if (File.Exists(publicKeyFile))
+                {
+                    publicKey = File.ReadAllText(publicKeyFile, Encoding.UTF8).Trim();
+                }
+            }
+            catch { }
+        }
+
         [STAThread]
         private static void Main()
         {
@@ -452,6 +518,15 @@ namespace SanadVendorLauncher
                 psi.EnvironmentVariables["VENDOR_HOST"] = "0.0.0.0";
                 psi.EnvironmentVariables["SANAD_VENDOR_DB_PATH"] = Path.Combine(_dataDir, "vendor-studio.sqlite");
                 psi.EnvironmentVariables["VENDOR_TUNNEL_URL_FILE"] = _tunnelUrlFile;
+                psi.EnvironmentVariables["SANAD_VENDOR_PASS"] = EnsureSecretFile(_dataDir, ".vendor-pass");
+                string signingKeyFile;
+                string publicKey;
+                EnsureSigningKey(nodeExe, _dataDir, out signingKeyFile, out publicKey);
+                psi.EnvironmentVariables["LAW_OFFICE_SIGNING_KEY_FILE"] = signingKeyFile;
+                if (!string.IsNullOrEmpty(publicKey))
+                {
+                    psi.EnvironmentVariables["LAW_OFFICE_PUBLIC_KEY"] = publicKey;
+                }
                 string projRoot = DetectProjectRoot();
                 if (!string.IsNullOrEmpty(projRoot))
                 {
